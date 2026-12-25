@@ -4,7 +4,7 @@ import type { Verdict } from '../core/types.ts';
 import { ago, call, dateTime } from './data.ts';
 import { isJudge, SourceAnswer, TeamDrop } from './answers.tsx';
 import { SaveForm } from './SaveForm.tsx';
-import { Drop, Failed, Pill, plural, tone, VerdictIcon, VERDICTS } from './ui.tsx';
+import { Drop, Failed, Pill, plural, Tag, tone, VerdictIcon, VERDICTS } from './ui.tsx';
 
 type Done = SourceReply & { answer: NonNullable<SourceReply['answer']> };
 const judges = (r: SourceReply) => isJudge(r.source);
@@ -49,6 +49,7 @@ export function Results({ id }: { id: string }) {
       <div className="head">
         <div>
           <h1>{plural(data.rows.length, 'indicator')}</h1>
+          {data.tlp && <Tag tlp={data.tlp} />}
           <p role="status" className="soft">{data.waiting ? `${data.total - data.waiting} of ${plural(data.total, 'answer')} in. The rest are still being asked.` : `Looked up ${dateTime(data.at)}. ${missing ? plural(missing, 'answer') + ' missing.' : 'Every source answered.'}`}</p>
         </div>
         <div className="row">
@@ -59,7 +60,7 @@ export function Results({ id }: { id: string }) {
         </div>
       </div>
       {error && <Failed text={error} />}
-      {saving && <SaveForm key={saving + picked} lookup={id} rows={data.rows} one={row} start={saving} onClose={(saved) => { setSaving(null); if (saved) reload(); }} />}
+      {saving && <SaveForm key={saving + picked} lookup={id} rows={data.rows} one={row} start={saving} from={data.tlp} onClose={(saved) => { setSaving(null); if (saved) reload(); }} />}
       <div role="group" aria-label="Filter by verdict" className="row">
         {(['All', ...VERDICTS.filter(count)] as const).map((v) => (
           <button type="button" key={v} className="chip" aria-pressed={filter === v} onClick={() => setFilter(v)}>

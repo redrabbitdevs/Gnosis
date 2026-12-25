@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import type { Answer, Ioc, IocType, KeyId } from '../core/types.ts';
 import { judge, sourceById } from '../core/sources/index.ts';
 import { worst } from '../core/verdict.ts';
-import type { Tlp } from '../core/tlp.ts';
+import { raises, type Tlp } from '../core/tlp.ts';
 import type { CollectionRow, CollectionView, Decision, HoldEntry, SavedItem, SaveResult, SentAnswer, TeamVerdict, VerdictRecord } from '../core/api.ts';
 
 /** Until sign-in arrives there is one person. Shared and personal keys are already kept apart. */
@@ -53,8 +53,14 @@ export class Store {
     if (dir !== ':memory:') mkdirSync(dir, { recursive: true, mode: 0o700 });
     this.db = new DatabaseSync(dir === ':memory:' ? dir : join(dir, 'gnosis.db'));
     this.db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 3000;' + SCHEMA);
+    this.addColumn('lookup', 'tlp', 'TEXT');
     this.master = secret ? Buffer.from(secret, 'base64') : dir === ':memory:' ? randomBytes(32) : keyFile(join(dir, 'secret.key'));
     if (this.master.length !== 32) throw new Error('GNOSIS_SECRET must be 32 bytes in base64. Make one with: openssl rand -base64 32');
+  }
+
+  /** For databases made by an earlier version. */
+  private addColumn(table: string, name: string, kind: string) {
+    if (!this.db.prepare(`PRAGMA table_info(${table})`).all().some((c) => c.name === name)) this.db.exec(`ALTER TABLE ${table} ADD COLUMN ${name} ${kind}`);
   }
 
   tx<T>(fn: () => T): T {
@@ -111,13 +117,14 @@ export class Store {
   }
 
   // ---- lookups
-  create(asks: Ioc[], sourcesFor: (type: IocType) => string[], check?: string): string {
+  create(asks: Ioc[], sourcesFor: (type: IocType) => string[], opts: { check?: string; tlp?: Tlp | null } = {}): string {
+    const { check, tlp } = opts;
     const id = randomUUID();
     const at = Date.now();
     const item = this.db.prepare('INSERT INTO item VALUES (?, ?, ?, ?)');
     const task = this.db.prepare('INSERT INTO task (lookup, pos, source, asked, fresh) VALUES (?, ?, ?, ?, ?)');
     this.tx(() => {
-      this.db.prepare('INSERT INTO lookup VALUES (?, ?, ?)').run(id, at, ME);
+      this.db.prepare('INSERT INTO lookup (id, at, person, tlp) VALUES (?, ?, ?, ?)').run(id, at, ME, tlp ?? null);
       asks.forEach((a, pos) => {
         item.run(id, pos, a.type, a.value);
         for (const s of sourcesFor(a.type)) task.run(id, pos, s, at, check ? 1 : 0);
@@ -156,15 +163,15 @@ export class Store {
       if (done.changes) this.settle(t.lookup, t.pos);
     });
   }
-  read(lookup: string): { at: number; items: { pos: number; ioc: Ioc; replies: { source: string; reused: boolean; stored: StoredAnswer | null }[] }[] } | null {
-    const l = this.db.prepare('SELECT at FROM lookup WHERE id = ?').get(lookup) as any;
+  read(lookup: string): { at: number; tlp: Tlp | null; items: { pos: number; ioc: Ioc; replies: { source: string; reused: boolean; stored: StoredAnswer | null }[] }[] } | null {
+    const l = this.db.prepare('SELECT at, tlp FROM lookup WHERE id = ?').get(lookup) as any;
     if (!l) return null;
     const items = (this.db.prepare('SELECT pos, type, value FROM item WHERE lookup = ? ORDER BY pos').all(lookup) as any[])
       .map((i) => ({ pos: i.pos as number, ioc: { type: i.type, value: i.value } as Ioc, replies: [] as any[] }));
     const byPos = new Map(items.map((i) => [i.pos, i]));
     for (const r of this.db.prepare('SELECT t.pos, t.source, t.reused, a.id, a.at, a.owner, a.body FROM task t LEFT JOIN answer a ON a.id = t.answer WHERE t.lookup = ?').all(lookup) as any[])
       byPos.get(r.pos)!.replies.push({ source: r.source, reused: !!r.reused, stored: r.id === null ? null : { id: r.id, at: r.at, owner: r.owner, answer: JSON.parse(r.body) } });
-    return { at: l.at, items };
+    return { at: l.at, tlp: l.tlp, items };
   }
   scanners(answer: number): unknown[] | null {
     const r = this.db.prepare('SELECT body FROM answer WHERE id = ?').get(answer) as any;
@@ -222,7 +229,8 @@ export class Store {
   }
   /** Saves finished indicators with everything behind their verdict. One that is already there gets a new record. */
   save(collection: string, lookup: string, only: number[] | undefined, note: string): SaveResult | null {
-    if (!this.db.prepare('SELECT 1 FROM lookup WHERE id = ?').get(lookup)) return null;
+    const from = this.db.prepare('SELECT tlp FROM lookup WHERE id = ?').get(lookup) as { tlp: Tlp | null } | undefined;
+    if (!from) return null;
     const out = { saved: 0, updated: 0, waiting: 0 };
     const items = this.db.prepare('SELECT pos, type, value FROM item WHERE lookup = ? ORDER BY pos').all(lookup) as any[];
     this.tx(() => {
@@ -237,13 +245,16 @@ export class Store {
         this.addRecord(id, 'save', lookup, body);
         out[old ? 'updated' : 'saved']++;
       }
+      // a collection is never labelled more loosely than what is in it
+      const { tlp } = this.db.prepare('SELECT tlp FROM collection WHERE id = ?').get(collection) as { tlp: Tlp | null };
+      if (out.saved + out.updated && raises(from.tlp, tlp)) this.db.prepare('UPDATE collection SET tlp = ? WHERE id = ?').run(from.tlp, collection);
     });
     return out;
   }
   /** Asks every source again about everything in a collection. */
   check(collection: string, sourcesFor: (type: IocType) => string[]): string {
     const items = this.db.prepare('SELECT type, value FROM saved_item WHERE collection = ? ORDER BY at, rowid').all(collection) as unknown as Ioc[];
-    return this.create(items, sourcesFor, collection);
+    return this.create(items, sourcesFor, { check: collection });
   }
   /** Adds a record once every source has answered for one indicator in a check. */
   private settle(lookup: string, pos: number) {

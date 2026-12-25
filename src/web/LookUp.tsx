@@ -48,7 +48,7 @@ export function LookUp({ config }: { config: Config }) {
       <div className="head"><div>
         <h1>Look up indicators</h1>
         <p className="lead">Paste one or many, separated any way you like. Types are recognized for you, and defanged text such as hxxp and [.] is fixed.</p>
-      </div></div>
+      </div><a className="btn" href="#/report">Pull from a report</a></div>
       <div className="cols">
         <section className="target stack" style={{ flex: '1 1 440px' }}>
           <h2><label htmlFor="iocs">Indicators</label></h2>
