@@ -1,14 +1,15 @@
-import { holdEntry, parse, refang, shape, type Choices } from '../core/detect.ts';
+import { holdEntry, parse, refang, type Choices } from '../core/detect.ts';
 import { blocked, isKeyId, judge, KEYS, sourceById, SOURCES } from '../core/sources/index.ts';
 import { isTlp, loosens } from '../core/tlp.ts';
-import { covers, heldBy, hostOf } from '../core/net.ts';
-import { ROLES, STATUSES, type Config, type HistoryRow, type Link, type LinksView, type LookupView, type Me, type Role, type Row } from '../core/api.ts';
-import type { Answer, Ioc, IocType, KeyId, Verdict } from '../core/types.ts';
+import { covers, heldBy } from '../core/net.ts';
+import { ROLES, STATUSES, type Config, type HistoryRow, type LookupView, type Me, type Role, type Row } from '../core/api.ts';
+import type { IocType, KeyId, Verdict } from '../core/types.ts';
 import { slim, type Owner, type Records as Store } from './records.ts';
 import type { Runner } from './runner.ts';
 import type { Safe } from './safe.ts';
 import type { Watcher } from './watch.ts';
 import { Cases } from './cases.ts';
+import { graph, links, linksOf } from './graph.ts';
 
 // everything a signed-in person can ask for, whether it comes over http or from the same browser tab
 
@@ -19,31 +20,6 @@ export class Bad extends Error {
 }
 /** The sources one person can use, with their own keys and the shared ones. */
 const have = (store: Store, who: string): KeyId[] => [...new Set(store.slots().filter((s) => s.owner === who || s.owner === 'shared').map((s) => s.id))];
-/** What the answers mention besides the indicator itself. Private addresses and unreadable values are left out. */
-function links(ioc: Ioc, replies: { source: string; answer: Answer | null }[]): Omit<Link, 'verdict' | 'held'>[] {
-  const all = new Map<string, Omit<Link, 'verdict' | 'held'>>();
-  const add = (value: string, how: string, by: string) => {
-    const c = shape(value.trim());
-    if (c.type === 'Unknown' || c.locked || c.value === ioc.value) return;
-    const key = c.type + ' ' + c.value;
-    const seen = all.get(key);
-    if (!seen) all.set(key, { type: c.type, value: c.value, how, by: [by] });
-    else if (!seen.by.includes(by)) seen.by.push(by);
-  };
-  if (ioc.type === 'URL') add(hostOf(ioc.value), 'Host of the link', 'Gnosis');
-  for (const r of replies) for (const x of r.answer?.related ?? []) add(x.value, x.how, sourceById(r.source)?.name ?? r.source);
-  return [...all.values()].slice(0, 200);
-}
-function linksOf(store: Store, id: string, pos: number, who: string): LinksView | null {
-  const l = store.read(id);
-  const item = l?.person === who ? l.items.find((i) => i.pos === pos) : null;
-  if (!item) return null;
-  const hold = store.hold().map((h) => h.value);
-  return { ...item.ioc, tlp: l!.tlp, links: links(item.ioc, item.replies.map((r) => ({ source: r.source, answer: r.stored?.answer ?? null }))).map((x) => {
-    const e = store.earlier(x, Date.now() + 1, who, 1)[0];
-    return { ...x, verdict: e ? judge(store.replies(e.lookup, e.pos)).verdict : null, held: !!heldBy(hold, x.value) };
-  }) };
-}
 export function view(store: Store, id: string, who: string): LookupView | null {
   const l = store.read(id);
   if (!l || l.person !== who) return null;
@@ -312,6 +288,7 @@ export function routes(store: Store, runner: Runner, safe: Safe, watcher: Watche
       else fail();
       return now();
     }
+    if (act === 'graph' && m === 'GET') return graph(store, id, me.id) ?? fail(GONE);
     if (act === 'case') {
       const b = m === 'DELETE' ? {} : await body();
       const file = cases.get(id, inTeam);

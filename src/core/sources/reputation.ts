@@ -1,5 +1,5 @@
 import type { Answer, Ioc, Source } from '../types.ts';
-import { count, day, facts, getJson, known, list } from './http.ts';
+import { count, day, facts, getJson, known, list, malware } from './http.ts';
 
 const NONE: Answer = { status: 'No record', summary: 'Nothing reported' };
 const enc = encodeURIComponent;
@@ -124,7 +124,7 @@ export function readHybrid(_: Ioc, b: any): Answer {
   const v = String(b?.verdict ?? '');
   if (!v || /^no(-|\s)?(verdict|specific threat)$/i.test(v)) return v ? { status: 'Not flagged', summary: 'No specific threat', raw: b } : { ...NONE, raw: b };
   return {
-    status: /^(malicious|suspicious)$/i.test(v) ? 'Flagged' : 'Not flagged', summary: v[0].toUpperCase() + v.slice(1),
+    status: /^(malicious|suspicious)$/i.test(v) ? 'Flagged' : 'Not flagged', summary: v[0].toUpperCase() + v.slice(1), malware: malware(b.vx_family),
     facts: facts(['Family', b.vx_family], ['Threat score', b.threat_score != null ? `${b.threat_score} of 100` : ''], ['Name', b.last_file_name], ['File type', b.type], ['Tags', list(b.tags ?? [])]),
     link: b.sha256 ? 'https://www.hybrid-analysis.com/sample/' + enc(b.sha256) : undefined, related: known('Same file', [b.sha256]), raw: b,
   };
@@ -148,7 +148,7 @@ export function readTriage(_: Ioc, b: any): Answer {
   if (isNaN(score)) return { ...NONE, raw: b };
   const id = b.sample?.id;
   return {
-    status: score >= 8 ? 'Flagged' : 'Not flagged', summary: `Scored ${score} of 10`,
+    status: score >= 8 ? 'Flagged' : 'Not flagged', summary: `Scored ${score} of 10`, malware: malware(b.analysis?.family ?? []),
     facts: facts(['Family', list(b.analysis?.family ?? [])], ['Name', b.sample?.target], ['Tags', list(b.analysis?.tags ?? [])]),
     link: /^[\w-]+$/.test(id ?? '') ? 'https://tria.ge/' + id : undefined, related: known('Same file', [b.sample?.sha256]), raw: b,
   };

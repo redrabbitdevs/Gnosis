@@ -179,3 +179,26 @@ textarea.out { min-height: 480px; }
 .time li::before { content: ''; position: absolute; left: -7px; top: 5px; width: 8px; height: 8px; border: 2px solid var(--control); border-radius: 50%; background: var(--bg); }
 .time .event::before { border-color: var(--cyan); background: var(--cyan); box-shadow: 0 0 10px var(--cyan); }
 .time .step > span:nth-child(2) { color: var(--soft); }
+
+/* the drawing of connections. Shape says what a point is; the verdict has its own icon as well as a color */
+.canvas { overflow: auto; }
+.canvas svg:not(.node svg) { display: block; width: 100%; min-width: 640px; }
+.canvas line { stroke: var(--control); stroke-width: 1.5; }
+.canvas .node { cursor: pointer; }
+.canvas .hit-area { fill: transparent; stroke: none; }
+.canvas .node > circle:not(.hit-area), .canvas .node > rect { fill: var(--panel); stroke: var(--soft); stroke-width: 2; }
+.canvas .saved > circle:not(.hit-area) { fill: var(--tint); stroke: currentColor; }
+.canvas .malware > rect { fill: #3a0f33; stroke: var(--pink); }
+.canvas text { fill: var(--text); font: 13px var(--mono); paint-order: stroke; stroke: var(--panel); stroke-width: 4px; }
+.canvas .found text { fill: var(--soft); }
+.canvas .chosen .node:not(.at):not(.near), .canvas .chosen line:not(.near) { opacity: .3; }
+.canvas line.near { stroke: var(--cyan); stroke-width: 2; }
+.canvas .at > circle:not(.hit-area), .canvas .at > rect, .canvas .node:hover > circle:not(.hit-area), .canvas .node:hover > rect { stroke-width: 4; }
+.keyrow { display: flex; flex-wrap: wrap; gap: 6px 20px; padding: 14px 20px; border-bottom: 1px solid var(--line); }
+.keyrow li { display: flex; align-items: center; gap: 8px; }
+.dot { width: 14px; height: 14px; border: 2px solid var(--cyan); border-radius: 50%; }
+.dot.found { width: 11px; height: 11px; border-color: var(--soft); }
+.dot.mal { width: 11px; height: 11px; border-color: var(--pink); border-radius: 0; transform: rotate(45deg); }
+.named { display: flex; align-items: center; gap: 14px; }
+.named .check { flex: none; width: 18px; height: 18px; margin: 0; accent-color: var(--cyan); }
+.named .pick { flex: 1; min-width: 0; width: auto; margin: -4px 0; }

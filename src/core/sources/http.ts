@@ -34,6 +34,11 @@ export const list = (all: unknown[], max = 5): string => {
   const v = [...new Set(all.filter((x) => typeof x === 'string' && x).map(String))];
   return v.slice(0, max).join(', ') + (v.length > max ? ` and ${v.length - max} more` : '');
 };
+/** Names that say what something is. "Trojan" or "generic" would tie unrelated files together. */
+export const malware = (...names: unknown[]): string[] | undefined => {
+  const v = [...new Set(names.flat().filter((n): n is string => typeof n === 'string' && n.length > 2 && n.length < 80 && !/^(unknown.*|generic|agent|malware|trojan|none|n\/a|adware|unsafe)$/i.test(n.trim())).map((n) => n.trim()))].slice(0, 5);
+  return v.length ? v : undefined;
+};
 export const known = (how: string, values: unknown): Related[] =>
   [...new Set((Array.isArray(values) ? values : []).filter((v) => typeof v === 'string' && v && v.length < 2000))].slice(0, 25).map((value) => ({ value, how }));
 

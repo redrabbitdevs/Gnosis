@@ -27,6 +27,8 @@ export interface Answer {
   link?: string;
   /** Other indicators this answer mentions. A connection is a lead, not a verdict. */
   related?: Related[];
+  /** Names of malware this answer ties it to. */
+  malware?: string[];
   raw?: unknown;
 }
 

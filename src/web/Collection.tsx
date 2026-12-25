@@ -71,6 +71,7 @@ export function Collection({ id }: { id: string }) {
           {n > 0 && canEdit && (checking
             ? <button type="button" className="btn" onClick={() => call('POST', `lookups/${checking.lookup}/stop`, {}).then(load, (e) => setError(e.message))}>Stop checking</button>
             : <button type="button" className="btn cta" onClick={() => act('POST', '/check', {}).catch(() => {})}>Check {n > 1 ? `all ${n}` : 'it'} again</button>)}
+          {n > 0 && <a className="btn" href={'#/graph/' + id}>Connections</a>}
           {n > 0 && <a className="btn" href={'#/export/collection/' + id}>Export</a>}
           {on && data.access === 'owner' && <button type="button" className="btn" aria-expanded={sharing} onClick={() => setSharing(!sharing)}>Share</button>}
           {canEdit && !file && <button type="button" className="btn" onClick={() => { act('PUT', '/case', { status: 'Open', lead: '', summary: '' }).then(() => setPart('timeline'), () => {}); }}>Open a case</button>}
