@@ -48,7 +48,7 @@ export interface LinksView extends Ioc { tlp: Tlp | null; links: Link[] }
 export type ConnectorKind = 'taxii-in' | 'taxii-out' | 'sentinel' | 'splunk' | 'elastic';
 /** Its key is never sent back. `tlp` is the strictest label that may go there. */
 export interface Connector { id: string; kind: ConnectorKind; name: string; place: string; tlp: Tlp; collection: string | null; into: string; last: number | null; note: string; failed: boolean }
-export interface TokenRow { id: string; name: string; look: boolean; at: number; used: number | null; into: string }
+export interface TokenRow { id: string; name: string; look: boolean; at: number; used: number | null; into: string; /** Whoever made it can no longer change the collection. */ stopped: boolean }
 export interface ConnectView { connectors: Connector[]; tokens: TokenRow[] }
 /** One tool a collection can be sent to. `there` is how many of its indicators the tool has now. */
 export interface Outlet { id: string; name: string; kind: ConnectorKind; tlp: Tlp; allowed: boolean; auto: boolean; at: number | null; note: string; failed: boolean; there: number }
@@ -79,6 +79,8 @@ export interface SafetyView { lists: SafeList[]; alerts: AlertSettings }
 /** What people decided. It sits beside the sources' verdict and never replaces it. */
 export type Decision = 'Confirmed malicious' | 'False positive';
 export interface TeamVerdict { verdict: Decision; why: string; at: number; by: string }
+/** Where a team verdict is set. Set in something with TLP:RED, it stays there. */
+export type Where = { collection: string } | { lookup: string };
 
 /** A copy of one verdict and everything behind it. Never edited, so an old verdict can always be explained. */
 export interface VerdictRecord {

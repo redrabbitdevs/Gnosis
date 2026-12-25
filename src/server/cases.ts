@@ -65,7 +65,7 @@ export class Cases {
     for (const r of this.db.prepare(`SELECT * FROM (SELECT v.at, v.person, s.value, json_extract(v.body, '$.verdict') AS now, lag(json_extract(v.body, '$.verdict')) OVER (PARTITION BY v.item ORDER BY v.id) AS was
       FROM verdict_record v JOIN saved_item s ON s.id = v.item WHERE s.collection = ?) WHERE was IS NOT NULL AND was <> now`).all(collection) as any[])
       seen(r.at, r.person, `Verdict changed from ${r.was} to ${r.now}`, r.value);
-    for (const r of this.db.prepare('SELECT t.at, t.person, t.verdict, t.why, t.value FROM team_verdict t JOIN saved_item s ON s.value = t.value AND s.type = t.type WHERE s.collection = ?').all(collection) as any[])
+    for (const r of this.db.prepare('SELECT t.at, t.person, t.verdict, t.why, t.value FROM team_verdict t JOIN saved_item s ON s.value = t.value AND s.type = t.type WHERE s.collection = ? AND (t.red = 0 OR t.place = ?)').all(collection, 'c:' + collection) as any[])
       seen(r.at, r.person, r.verdict ? `Team verdict: ${r.verdict}. ${r.why}` : 'Removed the team verdict', r.value);
     for (const r of this.db.prepare('SELECT at, person, was, now FROM label_change WHERE collection = ?').all(collection) as any[])
       seen(r.at, r.person, `Sharing label changed from ${r.was ?? 'none'} to ${r.now ?? 'none'}`);

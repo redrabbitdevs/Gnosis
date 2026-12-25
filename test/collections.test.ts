@@ -1,3 +1,11 @@
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import type { Me } from '../src/core/api.ts';
+import { Runner } from '../src/server/runner.ts';
+import { Watcher } from '../src/server/watch.ts';
+import { Safe } from '../src/server/safe.ts';
+import { ALONE, NO_TEAM, routes } from '../src/server/routes.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Store, type Task } from '../src/server/store.ts';
@@ -89,4 +97,82 @@ test('STIX holds only bad indicators and leaves out false positives', () => {
   assert.deepEqual(b.objects.map((x: any) => x.name), ['TLP:AMBER+STRICT', 'a.example', 'yes.example', "http://a.example/it's\\x", 'CVE-2021-44228']);
   assert.equal(b.objects[3].pattern, "[url:value = 'http://a.example/it\\'s\\\\x']");
   assert.equal(JSON.parse(build('stix', [rows[1]], opt)).objects, undefined);
+});
+
+test('a team verdict set in something TLP:RED stays there', async () => {
+  const store = new Store(':memory:');
+  const all: Record<string, Me> = Object.fromEntries(['ann', 'ben', 'cat'].map((id) => [id, { ...ALONE, id, name: id, role: 'Member' }]));
+  const book = routes(store, new Runner(store), new Safe(store), new Watcher(store), { ...NO_TEAM, on: () => true, get: (id) => all[id] ?? null });
+  const ask = (who: string, m: string, path: string, body: any = {}): Promise<any> => book.handle(all[who], m, path.split('/'), new URLSearchParams(), async () => body);
+  const ioc = { type: 'Domain' as const, value: 'a.example' };
+  const look = (who: string, tlp: any = null) => { const l = store.create(who, [ioc], () => ['virustotal'], { tlp }); for (const t of store.waiting(l)) store.finish(t, store.addAnswer(t, 'shared', { status: 'Flagged', summary: '20 of 70' }), false); return l; };
+  const red = store.addCollection('ann', 'Restricted', 'TLP:RED');
+  store.save('ann', red, look('ann'), undefined, '');
+  const seen = async (who: string, path: string) => { const v = await ask(who, 'GET', path); return (v.rows ?? v.items)[0].team?.why ?? null; };
+  const mine = look('ann'); const bens = look('ben');
+  // with and without saying where it was set
+  for (const where of [{}, { collection: red }]) {
+    await ask('ann', 'PUT', 'team', { ...ioc, ...where, verdict: 'Confirmed malicious', why: 'Named source' });
+    assert.equal(await seen('ann', 'collections/' + red), 'Named source');
+    assert.equal(await seen('ben', 'lookups/' + bens), null);
+    assert.equal(await seen('ann', 'lookups/' + mine), null, 'an ordinary lookup can be exported');
+  }
+  await ask('ben', 'PUT', 'team', { ...ioc, lookup: bens, verdict: 'False positive', why: 'Looks fine' });
+  assert.equal(await seen('ann', 'collections/' + red), 'Named source', 'nobody else can replace it');
+  assert.equal(await seen('ben', 'lookups/' + bens), 'Looks fine');
+  assert.ok(!JSON.stringify(await ask('ben', 'GET', 'agreement')).includes('Named source'));
+  await ask('ben', 'PUT', 'team', { ...ioc, lookup: bens, verdict: null });
+  assert.equal(await seen('ann', 'collections/' + red), 'Named source');
+  for (const [who, where] of [['ben', { collection: red }], ['ben', { lookup: mine }]] as const) await assert.rejects(ask(who, 'PUT', 'team', { ...ioc, ...where, verdict: null }), (e: any) => e.status === 404);
+  await ask('ann', 'PUT', `collections/${red}/share`, { person: 'cat', way: 'view' });
+  assert.equal(await seen('cat', 'collections/' + red), 'Named source');
+  await assert.rejects(ask('cat', 'PUT', 'team', { ...ioc, collection: red, verdict: null }), (e: any) => e.status === 403);
+  // a case elsewhere does not tell it either
+  const other = store.addCollection('ben', 'Other', null); store.save('ben', other, bens, undefined, '');
+  assert.ok(!JSON.stringify(await ask('ben', 'PUT', `collections/${other}/case`, { status: 'Open' })).includes('Named source'));
+  // removing it there hides the team's, which stays for the rest
+  await ask('ben', 'PUT', 'team', { ...ioc, lookup: bens, verdict: 'False positive', why: 'Looks fine' });
+  await ask('ann', 'PUT', 'team', { ...ioc, collection: red, verdict: null });
+  assert.equal(await seen('ann', 'collections/' + red), null);
+  assert.equal(await seen('ben', 'lookups/' + bens), 'Looks fine');
+});
+test('a team verdict follows a TLP:RED lookup and a later label', () => {
+  const store = new Store(':memory:');
+  const ioc = { type: 'Domain' as const, value: 'a.example' };
+  const look = (tlp: any) => { const l = store.create('ann', [ioc], () => ['virustotal'], { tlp }); for (const t of store.waiting(l)) store.finish(t, store.addAnswer(t, 'shared', { status: 'Flagged', summary: '20 of 70' }), false); return l; };
+  const l = look('TLP:RED');
+  store.setTeam('ann', ioc, 'Confirmed malicious', 'From a call', { lookup: l });
+  assert.equal(store.team(ioc), null);
+  assert.equal(store.team(ioc, store.placeOf({ lookup: l }, 'ann'))!.why, 'From a call');
+  const a = store.addCollection('ann', 'A', null);
+  store.save('ann', a, l, undefined, '');
+  assert.equal(store.collection(a, 'ann')!.items[0].team!.why, 'From a call');
+  const b = store.addCollection('ann', 'B', null);
+  store.save('ann', b, look(null), undefined, '');
+  store.setTeam('ann', ioc, 'False positive', 'Ours', { collection: b });
+  assert.equal(store.team(ioc)!.why, 'Ours');
+  store.editCollection('ann', b, 'B', 'TLP:RED');
+  assert.equal(store.team(ioc), null);
+  store.editCollection('ann', b, 'B', 'TLP:GREEN');
+  assert.equal(store.team(ioc), null, 'loosening the collection does not tell everyone');
+  store.setTeam('ann', ioc, 'Confirmed malicious', 'After all', { collection: b });
+  assert.equal(store.collection(b, 'ann')!.items[0].team!.why, 'After all');
+  assert.equal(store.collection(a, 'ann')!.items[0].team!.why, 'From a call');
+  store.dropCollection(a);
+  assert.equal((store.db.prepare("SELECT count(*) AS n FROM team_verdict WHERE place = ?").get('c:' + a) as any).n, 0);
+});
+
+test('team verdicts from an earlier version go into their TLP:RED collection', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'gnosis-')); const key = Buffer.alloc(32, 7).toString('base64');
+  let store = new Store(dir, key);
+  const ioc = { type: 'Domain' as const, value: 'a.example' };
+  const c = store.addCollection('ann', 'A', 'TLP:RED');
+  store.receive('ann', c, 'x', [{ ...ioc, about: '' }], null);
+  store.setTeam('ann', ioc, 'Confirmed malicious', 'Old'); store.setTeam('ann', { type: 'Domain', value: 'b.example' }, 'Confirmed malicious', 'Open');
+  store.db.exec('ALTER TABLE team_verdict DROP COLUMN red; ALTER TABLE team_verdict DROP COLUMN place'); store.db.close();
+  store = new Store(dir, key);
+  assert.equal(store.team(ioc), null);
+  assert.equal(store.team(ioc, 'c:' + c)!.why, 'Old');
+  assert.equal(store.team({ type: 'Domain', value: 'b.example' })!.why, 'Open');
+  store.db.close();
 });

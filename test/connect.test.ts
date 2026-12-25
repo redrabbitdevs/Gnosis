@@ -10,7 +10,8 @@ import { Connect, incoming, mayGo } from '../src/server/connect.ts';
 import { readStix, values } from '../src/core/stix.ts';
 import { build } from '../src/core/export.ts';
 import { rowsOf } from '../src/core/rows.ts';
-import type { Tlp } from '../src/core/tlp.ts';
+import { readText } from '../src/core/body.ts';
+import { tlpOf, type Tlp } from '../src/core/tlp.ts';
 
 const ids = { tenant: '11111111-1111-4111-8111-111111111111', client: '22222222-2222-4222-8222-222222222222', workspace: '33333333-3333-4333-8333-333333333333' };
 type Sent = { url: string; method: string; auth: string; body: string; redirect?: string };
@@ -71,7 +72,7 @@ test('a feed is read page by page, once, and never changes what is there', async
   const env = (v: string[], more = {}) => ({ objects: v.map((x) => ({ type: 'indicator', pattern_type: 'stix', pattern: `[domain-name:value = '${x}']`, object_marking_refs: ['marking-definition--55d920b0-5e8b-4f79-9ee9-91f868d9b421'] })), ...more });
   const s = start((q) => !q.url.includes('/objects/') ? { body: { can_read: true } } : ++page === 1 ? { body: env(['a.example', 'b.example'], { more: true, next: 'n 1' }), headers: { 'X-TAXII-Date-Added-Last': '2026-12-01T00:00:00.000001Z' } } : page === 2 ? { body: env(['c.example']), headers: { 'X-TAXII-Date-Added-Last': '2026-12-02T00:00:00.000001Z' } } : { body: {} });
   s.save('a.example');
-  const id = await s.connect.add({ kind: 'taxii-in', name: 'Feed', url: 'https://t.example/api/collections/1/objects/', user: 'u', secret: 'p', days: 30 }, s.collection);
+  const id = await s.connect.add({ kind: 'taxii-in', name: 'Feed', url: 'https://t.example/api/collections/1/objects/', user: 'u', secret: 'p', days: 30 }, s.collection, 'local');
   await s.connect.due();
   const c = s.store.collection(s.collection, 'local')!;
   assert.deepEqual(c.items.map((i) => i.value).sort(), ['a.example', 'b.example', 'c.example']);
@@ -92,7 +93,7 @@ test('a feed is read page by page, once, and never changes what is there', async
 test('sends only what is bad, once, and takes it back when that changes', async () => {
   const s = start((q) => ({ body: q.method === 'POST' ? { code: 0 } : {} }));
   s.save('a.example'); s.save('b.example', false); s.save('c.example');
-  const id = await s.connect.add(splunk, null);
+  const id = await s.connect.add(splunk, null, 'local');
   await s.connect.sendNow(id, s.collection);
   const events = () => s.sent.at(-1)!.body.split('\n').map((l) => JSON.parse(l).event);
   assert.deepEqual(events().map((e) => [e.indicator, e.action, e.tlp]).sort(), [['a.example', 'listed', 'TLP:GREEN'], ['c.example', 'listed', 'TLP:GREEN']]);
@@ -101,16 +102,16 @@ test('sends only what is bad, once, and takes it back when that changes', async 
   assert.equal(s.sent.length, n, 'nothing new to say');
   s.store.setTeam('local', { type: 'Domain', value: 'a.example' }, 'False positive', 'Ours');
   await s.connect.sendNow(id, s.collection);
-  assert.deepEqual(events().map((e) => [e.indicator, e.action]), [['a.example', 'withdrawn']]);
+  assert.deepEqual(events(), [{ action: 'withdrawn', id: s.item('a.example').id }]);
   s.store.addHold('c.example', '');
   await s.connect.sendNow(id, s.collection);
-  assert.deepEqual(events().map((e) => [e.indicator, e.action]), [['c.example', 'withdrawn']]);
+  assert.deepEqual(events(), [{ action: 'withdrawn', id: s.item('c.example').id }]);
   assert.equal(s.connect.outlets(s.collection)[0].there, 0);
 });
 test('a stricter label or a deleted collection takes everything back', async () => {
   const s = start((q) => ({ body: q.method === 'POST' ? { code: 0 } : {} }));
   s.save('a.example');
-  const id = await s.connect.add(splunk, null);
+  const id = await s.connect.add(splunk, null, 'local');
   s.connect.keep(id, s.collection, true);
   await s.connect.due();
   assert.equal(s.connect.outlets(s.collection)[0].there, 1);
@@ -136,7 +137,7 @@ test('tools that refuse one of many are asked again only about that one', async 
   s.save('a.example'); s.save('b.example');
   for (const b of [{ kind: 'sentinel', ...ids }, { kind: 'elastic', url: 'https://e.example', index: 'gnosis' }, { kind: 'taxii-out', url: 'https://t.example/r/collections/1/' }]) {
     picky = b.kind !== 'taxii-out';
-    const id = await s.connect.add({ name: 'Tool', secret: 'k', tlp: 'TLP:AMBER', ...b }, null);
+    const id = await s.connect.add({ name: 'Tool', secret: 'k', tlp: 'TLP:AMBER', ...b }, null, 'local');
     await s.connect.sendNow(id, s.collection);
     const out = () => s.connect.outlets(s.collection).find((o) => o.id === id)!;
     if (picky) { assert.match(out().note, /did not accept 1 of 2: bad pattern/); assert.equal(out().there, 1); }
@@ -154,17 +155,17 @@ test('tools that refuse one of many are asked again only about that one', async 
 });
 test('refuses unsafe addresses and keys that do not work, and keeps nothing', async () => {
   const s = start(() => ({ status: 401 }));
-  for (const url of ['http://splunk.example', 'https://u:p@splunk.example', 'file:///etc/passwd', '']) await assert.rejects(s.connect.add({ ...splunk, url }, null), /https/);
-  await assert.rejects(s.connect.add({ ...splunk, tlp: 'TLP:RED' }, null), /label/);
-  await assert.rejects(s.connect.add(splunk, null), /refused the key/);
-  await assert.rejects(s.connect.add({ kind: 'taxii-in', name: 'x', url: 'https://t.example/' }, s.collection), /collections/);
+  for (const url of ['http://splunk.example', 'https://u:p@splunk.example', 'file:///etc/passwd', '']) await assert.rejects(s.connect.add({ ...splunk, url }, null, 'local'), /https/);
+  await assert.rejects(s.connect.add({ ...splunk, tlp: 'TLP:RED' }, null, 'local'), /label/);
+  await assert.rejects(s.connect.add(splunk, null, 'local'), /refused the key/);
+  await assert.rejects(s.connect.add({ kind: 'taxii-in', name: 'x', url: 'https://t.example/' }, s.collection, 'local'), /collections/);
   assert.equal(s.connect.list('local').length, 0);
 });
 test('keys are kept locked', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'gnosis-'));
   const store = new Store(dir, Buffer.alloc(32, 7).toString('base64'));
   const c = new Connect(store, (async () => new Response('{}')) as any);
-  await c.add({ ...splunk, secret: 'very-secret-token' }, null);
+  await c.add({ ...splunk, secret: 'very-secret-token' }, null, 'local');
   const token = c.addToken('local', 'SOAR', store.addCollection('local', 'x', null), false);
   const all = JSON.stringify([store.db.prepare('SELECT * FROM connector').all().map((r: any) => ({ ...r, secret: Buffer.from(r.secret).toString('latin1') })), store.db.prepare('SELECT * FROM ingest_key').all()]);
   assert.ok(!all.includes('very-secret-token') && !all.includes(token));
@@ -204,4 +205,73 @@ test('a key adds to one collection and opens nothing else', async () => {
     store.db.prepare('DELETE FROM ingest_key').run();
     assert.equal((await send({ indicators: ['d.example'] })).status, 401);
   } finally { runner.close(); server.close(); server.closeAllConnections(); }
+});
+
+test('a key stops with the access of whoever made it', async () => {
+  const s = start();
+  const token = 'Bearer ' + ((s.store.share(s.collection, 'eve', 'edit')), s.connect.addToken('eve', 'SOAR', s.collection, false));
+  assert.equal(s.connect.bearer(token)!.collection, s.collection);
+  for (const way of ['view', null] as const) { s.store.share(s.collection, 'eve', way); assert.equal(s.connect.bearer(token), null); }
+  assert.equal(s.connect.tokens('local')[0].stopped, true);
+  // shared with everyone counts too, until TLP:RED ends that
+  s.store.share(s.collection, '*', 'edit');
+  assert.ok(s.connect.bearer(token));
+  s.store.editCollection('local', s.collection, 'Phishing', 'TLP:RED');
+  assert.equal(s.connect.bearer(token), null);
+  const gone = new Connect(s.store, fetch, (id) => id !== 'local');
+  assert.equal(gone.bearer('Bearer ' + gone.addToken('local', 'x', s.collection, false)), null);
+});
+test('a feed stops with the access of whoever connected it', async () => {
+  const s = start((q) => ({ body: q.url.includes('/objects/') ? { objects: [{ type: 'indicator', pattern: "[domain-name:value = 'a.example']" }] } : { can_read: true } }));
+  s.store.share(s.collection, 'eve', 'edit');
+  const id = await s.connect.add({ kind: 'taxii-in', name: 'Feed', url: 'https://t.example/collections/1' }, s.collection, 'eve');
+  s.store.share(s.collection, 'eve', null);
+  const n = s.sent.length;
+  await s.connect.readNow(id);
+  assert.equal(s.sent.length, n);
+  assert.equal(s.store.known(s.collection).size, 0);
+  assert.match(s.connect.list('local')[0].note, /^Stopped/);
+});
+test('finds the label of an alert wherever it is written', () => {
+  for (const [v, t] of [['TLP:RED', 'TLP:RED'], ['red', 'TLP:RED'], ['tlp:amber+strict', 'TLP:AMBER+STRICT'], ['AMBER_STRICT', 'TLP:AMBER+STRICT'], ['TLP: White', 'TLP:CLEAR'], ['TLPv2: Green', 'TLP:GREEN'], [3, 'TLP:RED'], [2, 'TLP:AMBER'], ['purple', null], ['', null], [null, null], [9, null]] as const) assert.equal(tlpOf(v), t, String(v));
+  const ip = { ip: '203.0.113.9' };
+  let deep: unknown = { tlp: 'red' }; for (let i = 0; i < 40; i++) deep = { x: deep };
+  for (const b of [{ tlp: 'RED', ...ip }, { tlp: 'red', indicators: ['a.example'] }, { alert: { tlp: 'red' }, ...ip }, { alert: { TLP: 4 }, ...ip }, { tags: ['tlp:red'], indicators: ['a.example'] }, { title: 'TLP:RED only', indicators: ['a.example'] }, { indicators: [{ value: 'a.example', tlp: 'RED' }, 'b.example'] },
+    { marking: ['RED'], ...ip }, { deep, ...ip }, { message: '{"tlp":"RED"}', ...ip }, { note: 'TLP-RED', ...ip }, { tlp: 'GREEN', tlp_level: 'red', ...ip }, { tlp: 'red', objects: [{ type: 'domain-name', value: 'a.example' }] }, { tlp: '', tags: ['tlp:red'], ...ip }]) {
+    const got = incoming(b, []);
+    assert.equal(got.tlp, 'TLP:RED', JSON.stringify(b).slice(0, 80)); assert.ok(got.items.length);
+  }
+  assert.throws(() => incoming({ tlp: 'secret', indicators: ['a.example'] }, []), /label/);
+  assert.equal(incoming({ color: 'red', status: 'green', ...ip }, []).tlp, null);
+});
+test('a mark on part of a STIX object counts', () => {
+  const o = (granular: unknown) => ({ objects: [{ type: 'indicator', pattern: "[domain-name:value = 'a.example']", object_marking_refs: ['marking-definition--bab4a63c-aed9-4cf5-a766-dfca5abac2bb'], granular_markings: granular }] });
+  assert.equal(readStix(o([{ marking_ref: 'marking-definition--E828B379-4e03-4974-9ac4-e53a884c97c1', selectors: ['description'] }]), { hold: [] }).tlp, 'TLP:RED');
+  for (const odd of [undefined, 'x', [null, 5, { lang: 'en' }, { marking_ref: 7 }]]) assert.equal(readStix(o(odd), { hold: [] }).tlp, 'TLP:GREEN');
+});
+test('taking something back says nothing about it again', async () => {
+  for (const b of [splunk, { kind: 'taxii-out', url: 'https://t.example/collections/1' }, { kind: 'sentinel', ...ids }]) {
+    const s = start((q) => q.url.includes('/token') ? { body: { access_token: 'AT' } } : ({ body: q.method === 'POST' ? { code: 0 } : { can_write: true } }));
+    s.save('a.example');
+    s.store.setTeam('local', { type: 'Domain', value: 'a.example' }, 'Confirmed malicious', 'Seen at Contoso');
+    const id = await s.connect.add({ name: 'Tool', secret: 'k', tlp: 'TLP:AMBER', ...b }, null, 'local');
+    await s.connect.sendNow(id, s.collection);
+    assert.doesNotMatch((s.store.db.prepare('SELECT body FROM sent').get() as any).body, /20 of 70|Phishing|scanners|Suspicious|description/);
+    s.store.editCollection('local', s.collection, 'Phishing', 'TLP:RED');
+    await s.connect.sendNow(id, s.collection);
+    const said = s.sent.at(-1)!.body;
+    if (b.kind === 'splunk') assert.deepEqual(Object.keys(JSON.parse(said).event), ['action', 'id']);
+    else { const o = JSON.parse(said); assert.deepEqual(Object.keys((o.objects ?? o.stixobjects)[0]).sort(), ['created', 'id', 'modified', 'object_marking_refs', 'pattern', 'pattern_type', 'revoked', 'spec_version', 'type', 'valid_from']); }
+  }
+});
+test('an endless answer is cut off', async () => {
+  let sent = 0;
+  const endless = () => new Response(new ReadableStream({ pull(c) { sent += 65536; c.enqueue(new Uint8Array(65536).fill(32)); } }));
+  await assert.rejects(readText(endless(), 1_000_000), /too long/);
+  assert.ok(sent < 1_400_000);
+  sent = 0;
+  const c = new Connect(new Store(':memory:'), (async () => endless()) as any);
+  await assert.rejects(c.add(splunk, null, 'me'), /too much at once/);
+  assert.ok(sent < 11_000_000);
+  assert.equal(await readText(new Response('h\u00e9')), 'h\u00e9');
 });

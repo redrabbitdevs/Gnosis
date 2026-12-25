@@ -111,7 +111,7 @@ export function Collection({ id }: { id: string }) {
           </table>
         </div>
         <aside ref={detail} tabIndex={-1} className="target detail" aria-label="Selected indicator">
-          <Detail key={item.id} canEdit={canEdit} item={item} now={data.now} reload={load} act={act} back={() => { table.current?.focus(); table.current?.scrollIntoView(); }} />
+          <Detail key={item.id} id={id} red={data.tlp === 'TLP:RED'} canEdit={canEdit} item={item} now={data.now} reload={load} act={act} back={() => { table.current?.focus(); table.current?.scrollIntoView(); }} />
         </aside>
       </div>}
       </>}
@@ -139,7 +139,7 @@ function Edit({ data, onSave, onClose, onError }: { data: CollectionView; onSave
   );
 }
 
-function Detail({ canEdit, item, now, reload, act, back }: { canEdit: boolean; item: SavedItem; now: number; reload: () => void; act: (method: string, path: string, body?: unknown) => Promise<void>; back: () => void }) {
+function Detail({ id, red, canEdit, item, now, reload, act, back }: { id: string; red: boolean; canEdit: boolean; item: SavedItem; now: number; reload: () => void; act: (method: string, path: string, body?: unknown) => Promise<void>; back: () => void }) {
   const [at, setAt] = useState(latest(item).id);
   const [said, setSaid] = useState('');
   const [sure, setSure] = useState(false);
@@ -171,7 +171,7 @@ function Detail({ canEdit, item, now, reload, act, back }: { canEdit: boolean; i
           </div>
         </Drop>
         {item.records.length > 1 && <Drop title="Then and now" n={moved(item) ? 'Changed' : 'No change'}><Compare was={first(item)} is={latest(item)} /></Drop>}
-        <TeamDrop ioc={item} team={item.team} onSaved={reload} />
+        <TeamDrop where={{ collection: id }} red={red} locked={red && !canEdit} ioc={item} team={item.team} onSaved={reload} />
         <Drop title="Note and tags" n={item.note || item.tags.length ? 'Added' : 'None'}>
           {!canEdit ? <><p style={{ whiteSpace: 'pre-wrap' }}>{item.note || 'No note.'}</p>{item.tags.length > 0 && <p className="small soft">Tags: {item.tags.join(', ')}</p>}</> : <form className="stack" style={{ gap: 12 }} onSubmit={save}>
             <label className="field">Note<textarea name="note" className="short" maxLength={5000} defaultValue={item.note} onChange={() => setSaid('')} /></label>

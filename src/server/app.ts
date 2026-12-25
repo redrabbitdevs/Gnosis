@@ -12,7 +12,7 @@ import { issuerProblem, Oidc, SsoError, type Flow } from './oidc.ts';
 import type { Runner } from './runner.ts';
 import { Safe } from './safe.ts';
 import { Watcher } from './watch.ts';
-import { Connect, incoming } from './connect.ts';
+import { Connect, incoming, LinkError } from './connect.ts';
 
 const MAX_BODY = 1_000_000;
 const MIME: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.woff': 'font/woff' };
@@ -44,7 +44,7 @@ export function createApp(store: Store, runner: Runner, opts: { web?: string; ho
   const people = opts.people ?? new People(store);
   const safe = opts.safe ?? new Safe(store);
   const watcher = opts.watcher ?? new Watcher(store, opts.http);
-  const connect = opts.connect ?? new Connect(store, opts.http);
+  const connect = opts.connect ?? new Connect(store, opts.http, (id) => { const p = people.on() ? people.get(id) : ALONE; return !!p && p.role !== 'Viewer'; });
   const book = routes(store, runner, safe, watcher, { on: () => people.on(), get: (id) => people.get(id), log: (who, what) => people.log(who, what), cap: () => people.settings().cap }, connect);
   const oidc = new Oidc(opts.http);
   // the browser sends a __Host- cookie only over https and only to this exact address
@@ -253,8 +253,8 @@ export function createApp(store: Store, runner: Runner, opts: { web?: string; ho
     if (!sends.take(key.id)) slow('60');
     const b = await readBody(req);
     // it may have been removed while the request came in
-    if (!connect.bearer(req.headers.authorization)) throw new Bad(401, 'This key was removed.');
-    return book.ingest(key, incoming(b, store.hold().map((h) => h.value)));
+    if (!connect.bearer(req.headers.authorization)) throw new Bad(401, 'This key no longer works.');
+    try { return book.ingest(key, incoming(b, store.hold().map((h) => h.value))); } catch (e) { if (e instanceof LinkError) refuse(e.message); throw e; }
   }
 
   /** Counts what would use a shared key, and refuses before anything is sent if a member has too few left. */

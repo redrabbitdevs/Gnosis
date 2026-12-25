@@ -1,3 +1,4 @@
+import { readText } from '../body.ts';
 import { SourceError, type Http, type Related } from '../types.ts';
 
 /** Some services refuse requests that carry a runtime's default name, so Gnosis gives its own. */
@@ -23,7 +24,7 @@ export async function getJson(http: Http, url: string, init: RequestInit = {}): 
   if (res.status >= 500) throw new SourceError('down', 'Had a problem on its side');
   if (!res.ok) throw new SourceError('down', `Refused the request (${res.status})`);
   try {
-    return await res.json();
+    return JSON.parse(await readText(res));
   } catch {
     throw new SourceError('down', 'Sent something unreadable');
   }

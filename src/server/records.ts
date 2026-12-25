@@ -4,7 +4,7 @@ import { worst } from '../core/verdict.ts';
 import { STANDARD, type Policy } from '../core/policy.ts';
 import { raises, type Tlp } from '../core/tlp.ts';
 import type { RecordEvent } from './watch.ts';
-import type { Access, Care, CollectionRow, CollectionView, Decision, HoldEntry, SavedItem, SaveResult, SentAnswer, TeamVerdict, VerdictRecord } from '../core/api.ts';
+import type { Access, Care, CollectionRow, CollectionView, Decision, HoldEntry, SavedItem, SaveResult, SentAnswer, TeamVerdict, Where, VerdictRecord } from '../core/api.ts';
 
 /** Whose key or answer it is: 'shared', or a person's id. */
 export type Owner = string;
@@ -69,12 +69,24 @@ export class Records {
     this.addColumn('lookup', 'tlp', 'TEXT');
     this.addColumn('check_run', 'auto', 'INTEGER NOT NULL DEFAULT 0');
     this.addColumn('team_verdict', 'saw', 'TEXT');
+    // `place` is where it was set, and `red` keeps it there
+    this.addColumn('team_verdict', 'place', "TEXT NOT NULL DEFAULT ''");
+    if (this.addColumn('team_verdict', 'red', 'INTEGER NOT NULL DEFAULT 0')) this.keepOld();
     this.addColumn('verdict_record', 'person', "TEXT NOT NULL DEFAULT 'me'");
   }
 
   /** For databases made by an earlier version. */
-  private addColumn(table: string, name: string, kind: string) {
-    if (!this.db.prepare(`PRAGMA table_info(${table})`).all().some((c) => c.name === name)) this.db.exec(`ALTER TABLE ${table} ADD COLUMN ${name} ${kind}`);
+  addColumn(table: string, name: string, kind: string): boolean {
+    if (this.db.prepare(`PRAGMA table_info(${table})`).all().some((c) => c.name === name)) return false;
+    this.db.exec(`ALTER TABLE ${table} ADD COLUMN ${name} ${kind}`);
+    return true;
+  }
+  /** Team verdicts from before they knew their place: those on something in a TLP:RED collection go into it. */
+  private keepOld() {
+    for (const t of this.db.prepare('SELECT id, type, value, person FROM team_verdict').all() as any[]) {
+      const where = this.guess(t, t.person);
+      if (where) this.db.prepare('UPDATE team_verdict SET place = ?, red = 1 WHERE id = ?').run(this.placeOf(where, t.person), t.id);
+    }
   }
 
   tx<T>(fn: () => T): T {
@@ -210,12 +222,35 @@ export class Records {
     return (this.db.prepare('SELECT t.source, a.body FROM task t LEFT JOIN answer a ON a.id = t.answer WHERE t.lookup = ? AND t.pos = ?').all(lookup, pos) as any[]).map((r) => ({ source: r.source, answer: r.body ? JSON.parse(r.body) : null }));
   }
   // ---- what people decided. Every change is a new row, so earlier ones are kept
-  team(ioc: Ioc): TeamVerdict | null {
-    const r = this.db.prepare('SELECT verdict, why, at, person FROM team_verdict WHERE value = ? AND type = ? ORDER BY id DESC LIMIT 1').get(ioc.value, ioc.type) as any;
+  // One set in something with TLP:RED is seen and changed only there, and leaves everyone else's alone
+  /** The TLP:RED place this is, or '' for anywhere else. */
+  placeOf(where: Where | null, who: string): string {
+    if (!where) return '';
+    if ('collection' in where) return this.labelOf(where.collection) === 'TLP:RED' ? 'c:' + where.collection : '';
+    const of = this.checkOf(where.lookup);
+    if (of && this.labelOf(of) === 'TLP:RED') return 'c:' + of;
+    return (this.db.prepare('SELECT tlp FROM lookup WHERE id = ?').get(where.lookup) as any)?.tlp === 'TLP:RED' ? 'p:' + who : '';
+  }
+  /** For whoever does not say where: the TLP:RED place they know it from, if there is one. */
+  guess(ioc: Ioc, who: string): Where | null {
+    const c = (this.db.prepare("SELECT c.id FROM saved_item s JOIN collection c ON c.id = s.collection WHERE s.value = ? AND s.type = ? AND c.tlp = 'TLP:RED'").all(ioc.value, ioc.type) as any[]).find((x) => this.access(x.id, who));
+    if (c) return { collection: c.id };
+    const l = this.db.prepare("SELECT l.id FROM item i JOIN lookup l ON l.id = i.lookup WHERE i.value = ? AND i.type = ? AND l.person = ? AND l.tlp = 'TLP:RED' LIMIT 1").get(ioc.value, ioc.type, who) as any;
+    return l ? { lookup: l.id } : null;
+  }
+  team(ioc: Ioc, place = ''): TeamVerdict | null {
+    const last = (more: string, ...v: string[]) => this.db.prepare(`SELECT id, verdict, why, at, person FROM team_verdict WHERE value = ? AND type = ? AND ${more} ORDER BY id DESC LIMIT 1`).get(ioc.value, ioc.type, ...v) as any;
+    const all = last('red = 0');
+    const own = place ? last('red = 1 AND place = ?', place) : null;
+    // removing it here also hides the team's, until the team says something new
+    const stays = own?.verdict && (place.startsWith('p:') || this.labelOf(place.slice(2)) === 'TLP:RED');
+    const r = own && (stays || !all || own.id > all.id) ? own : all;
     return r?.verdict ? { verdict: r.verdict, why: r.why, at: r.at, by: this.name(r.person) } : null;
   }
-  setTeam(who: string, ioc: Ioc, verdict: Decision | null, why: string) {
-    this.db.prepare('INSERT INTO team_verdict (type, value, verdict, why, at, person, saw) VALUES (?, ?, ?, ?, ?, ?, ?)').run(ioc.type, ioc.value, verdict, why, Date.now(), who, verdict && JSON.stringify(this.evidence(ioc, who)));
+  setTeam(who: string, ioc: Ioc, verdict: Decision | null, why: string, where: Where | null = null) {
+    const red = this.placeOf(where, who);
+    const place = red || (where && 'collection' in where ? 'c:' + where.collection : '');
+    this.db.prepare('INSERT INTO team_verdict (type, value, verdict, why, at, person, saw, place, red) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)').run(ioc.type, ioc.value, verdict, why, Date.now(), who, verdict && JSON.stringify(this.evidence(ioc, who)), place, +!!red);
   }
 
   // ---- collections
@@ -254,7 +289,10 @@ export class Records {
     const was = this.labelOf(id);
     if (was === now) return;
     // TLP:RED is for named people only
-    if (now === 'TLP:RED') this.share(id, '*', null);
+    if (now === 'TLP:RED') {
+      this.share(id, '*', null);
+      this.db.prepare('UPDATE team_verdict SET red = 1 WHERE place = ?').run('c:' + id);
+    }
     this.db.prepare('UPDATE collection SET tlp = ? WHERE id = ?').run(now, id);
     this.db.prepare('INSERT INTO label_change (collection, at, person, was, now) VALUES (?, ?, ?, ?, ?)').run(id, Date.now(), who, was, now);
   }
@@ -264,7 +302,10 @@ export class Records {
       this.setLabel(who, id, tlp);
     });
   }
-  dropCollection(id: string) { this.db.prepare('DELETE FROM collection WHERE id = ?').run(id); }
+  dropCollection(id: string) {
+    this.db.prepare('DELETE FROM collection WHERE id = ?').run(id);
+    this.db.prepare('DELETE FROM team_verdict WHERE red = 1 AND place = ?').run('c:' + id);
+  }
   editItem(id: string, note: string, tags: string[]) {
     this.db.prepare('UPDATE saved_item SET note = ?, tags = ? WHERE id = ?').run(note, JSON.stringify(tags), id);
   }
@@ -321,6 +362,10 @@ export class Records {
       }
       // a collection is never labelled more loosely than what is in it
       if (out.saved + out.updated && raises(from.tlp, this.labelOf(collection))) this.setLabel(who, collection, from.tlp);
+      // what someone decided in a TLP:RED lookup goes along, to the people who can open the collection
+      if (this.labelOf(collection) === 'TLP:RED') for (const i of items) if (!only || only.includes(i.pos)) this.db.prepare(`INSERT INTO team_verdict (type, value, verdict, why, at, person, saw, place, red)
+        SELECT type, value, verdict, why, at, person, saw, ?, 1 FROM team_verdict WHERE id = (SELECT max(id) FROM team_verdict WHERE value = ? AND type = ? AND place = ?) AND verdict IS NOT NULL
+        AND NOT EXISTS (SELECT 1 FROM team_verdict WHERE value = ? AND type = ? AND place = ?)`).run('c:' + collection, i.value, i.type, 'p:' + who, i.value, i.type, 'c:' + collection);
     });
     return out;
   }
@@ -402,7 +447,7 @@ export class Records {
     const shares = this.db.prepare('SELECT person, edit FROM share WHERE collection = ?').all(id) as any[];
     const all = shares.find((x) => x.person === '*');
     const items = (this.db.prepare('SELECT id, type, value, note, tags, at FROM saved_item WHERE collection = ? ORDER BY at, rowid').all(id) as any[])
-      .map((i): SavedItem => ({ ...i, tags: JSON.parse(i.tags), team: this.team(i), care: this.care(i), records: this.records(i) }));
+      .map((i): SavedItem => ({ ...i, tags: JSON.parse(i.tags), team: this.team(i, 'c:' + id), care: this.care(i), records: this.records(i) }));
     const run = this.db.prepare('SELECT t.lookup, count(*) AS total, sum(t.answer IS NULL) AS waiting FROM check_run c JOIN task t ON t.lookup = c.lookup WHERE c.collection = ? GROUP BY t.lookup HAVING waiting > 0 LIMIT 1').get(id) as any;
     return { ...c, access, owner: this.name(person), everyone: all ? { edit: !!all.edit } : null, shares: shares.filter((x) => x !== all).map((x) => ({ person: x.person, name: this.name(x.person), edit: !!x.edit })), now: Date.now(), checking: run ? { ...run } : null, items,
       labels: (this.db.prepare('SELECT at, person, was, now FROM label_change WHERE collection = ? ORDER BY id DESC LIMIT 20').all(id) as any[]).map((l) => ({ at: l.at, by: this.name(l.person), was: l.was, now: l.now })) };

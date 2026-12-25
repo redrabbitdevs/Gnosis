@@ -1,6 +1,6 @@
 import tlds from 'tlds/index.json' with { type: 'json' };
 import { parse, refang, type Rules } from './detect.ts';
-import { TLP, type Tlp } from './tlp.ts';
+import { TLP, tlpOf, type Tlp } from './tlp.ts';
 import type { IocType } from './types.ts';
 
 export interface Find {
@@ -72,6 +72,6 @@ function around(line: string, from: number, to: number): string {
 
 /** The label written in a report. If there are several, the strictest one counts. */
 export function findLabel(text: string): Tlp | null {
-  const all = [...text.matchAll(/\bTLP\s?:\s?(RED|AMBER\s?\+\s?STRICT|AMBER|GREEN|CLEAR|WHITE)(?![\w+])/gi)].map((m) => 'TLP:' + m[1].toUpperCase().replace(/\s/g, '').replace('WHITE', 'CLEAR'));
+  const all = [...text.matchAll(/(?<![a-z0-9])TLP["']?(?:\s?[:=_-]\s?|\s)["']?(RED|AMBER[\s+_-]{0,3}STRICT|AMBER|GREEN|CLEAR|WHITE)(?![a-z0-9+])/gi)].map((m) => tlpOf(m[1]));
   return (Object.keys(TLP) as Tlp[]).find((t) => all.includes(t)) ?? null;
 }
