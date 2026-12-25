@@ -13,6 +13,8 @@ export async function call<T>(method: string, path: string, body?: unknown): Pro
     throw new Error('The Gnosis server is not answering. Check that it is still running.');
   }
   const out = await r.json().catch(() => null);
+  // signed out elsewhere, or too long ago
+  if (r.status === 401) dispatchEvent(new Event('gnosis-out'));
   if (!r.ok || out === null) throw new Error(out?.error ?? 'The Gnosis server is not answering. Check that it is still running.');
   return out as T;
 }

@@ -3,6 +3,7 @@ import type { Config, KeySlot } from '../core/api.ts';
 import { KEYS, SOURCES } from '../core/sources/index.ts';
 import type { KeyId } from '../core/types.ts';
 import { call } from './data.ts';
+import { useMe } from './me.ts';
 import { Failed } from './ui.tsx';
 
 type Slot = 'shared' | 'mine';
@@ -13,6 +14,7 @@ export function Keys({ config, onConfig }: { config: Config; onConfig: (c: Confi
   const [removing, setRemoving] = useState('');
   const [error, setError] = useState('');
   const [said, setSaid] = useState('');
+  const { admin } = useMe();
   const now = form && config.keys[form.id][form.slot];
 
   async function save(e: FormEvent<HTMLFormElement>) {
@@ -33,10 +35,10 @@ export function Keys({ config, onConfig }: { config: Config; onConfig: (c: Confi
   const cell = (id: KeyId, slot: Slot, s: KeySlot | null) => (
     <td role="cell" data-label={WHO[slot]}>
       <span className={s ? 'mono' : 'mute'} style={{ display: 'block' }}>{s ? '\u2022\u2022\u2022\u2022 ' + s.last4 : 'None'}</span>
-      <span className="row" style={{ gap: '0 20px' }}>
+      {(slot === 'mine' || admin) && <span className="row" style={{ gap: '0 20px' }}>
         <button type="button" className="link small" aria-label={`${s ? 'Change' : 'Add'} ${KEYS[id].name}, ${WHO[slot].toLowerCase()}`} onClick={() => { setForm({ id, slot }); setError(''); setSaid(''); setRemoving(''); }}>{s ? 'Change' : 'Add'}</button>
         {s && <button type="button" className="link small quiet" aria-label={`${removing === id + slot ? 'Really remove' : 'Remove'} ${KEYS[id].name}, ${WHO[slot].toLowerCase()}`} onClick={() => remove(id, slot)}>{removing === id + slot ? 'Really remove' : 'Remove'}</button>}
-      </span>
+      </span>}
     </td>
   );
   return (

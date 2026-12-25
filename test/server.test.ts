@@ -91,7 +91,7 @@ test('nothing on the never look up list leaves the server', async () => {
   // added while the lookup is still waiting
   let free!: () => void;
   answer = async (u, i) => { await new Promise<void>((ok) => { free = ok; }); return normal(u, i); };
-  const id = s.store.create([{ type: 'Domain', value: 'later.example' }], () => ['virustotal']);
+  const id = s.store.create('me', [{ type: 'Domain', value: 'later.example' }], () => ['virustotal']);
   await s.call('POST', 'hold', { value: 'later.example' });
   s.runner.add(s.store.waiting(id));
   assert.match((await s.done(id)).rows[0].replies[0].answer!.summary, /never look up/);
@@ -168,7 +168,7 @@ test('keys are encrypted on disk, survive a restart, and never come back out', a
     const c = await s.call('GET', 'config');
     assert.ok(!JSON.stringify(c.body).includes('super-secret'));
     assert.equal(c.body.keys.virustotal.shared.last4, '9876');
-    assert.equal(s.store.pickKey('virustotal')!.key, 'super-secret-value-9876');
+    assert.equal(s.store.pickKey('virustotal', 'me')!.key, 'super-secret-value-9876');
     s.store.db.close();
   } finally { rmSync(dir, { recursive: true }); }
 });

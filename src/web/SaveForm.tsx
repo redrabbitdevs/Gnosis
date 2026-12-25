@@ -13,7 +13,7 @@ export function SaveForm({ lookup, rows, one, start, from, onClose }: { lookup: 
   const [error, setError] = useState('');
   const [done, setDone] = useState<{ id: string; text: string } | null>(null);
   const box = useRef<HTMLElement>(null);
-  useEffect(() => { box.current?.focus(); call<CollectionRow[]>('GET', 'collections').then((l) => { setList(l); setInto(l[0]?.id ?? 'new'); }, (e) => setError(e.message)); }, []);
+  useEffect(() => { box.current?.focus(); call<CollectionRow[]>('GET', 'collections').then((l) => { l = l.filter((c) => c.access !== 'view'); setList(l); setInto(l[0]?.id ?? 'new'); }, (e) => setError(e.message)); }, []);
   const ready = (r: Row) => r.replies.every((x) => x.answer);
   const chosen = scope === 'all' ? rows : [one];
   const waiting = chosen.filter((r) => !ready(r)).length;
@@ -26,7 +26,7 @@ export function SaveForm({ lookup, rows, one, start, from, onClose }: { lookup: 
       if (into === 'new') {
         id = (await call<{ id: string }>('POST', 'collections', { name: f.get('name'), tlp })).id;
         // if saving fails after this, a second try goes into the same collection
-        setList(await call('GET', 'collections')); setInto(id);
+        setList((await call<CollectionRow[]>('GET', 'collections')).filter((c) => c.access !== 'view')); setInto(id);
       }
       const r = await call<SaveResult>('POST', `collections/${id}/items`, { lookup, note: f.get('note'), ...(scope === 'one' ? { pos: [one.pos] } : {}) });
       const said = [r.saved ? `${r.saved} saved` : '', r.updated ? `${r.updated} already there, with today’s verdict added` : '', r.waiting ? `${r.waiting} still waiting and not saved` : ''].filter(Boolean);

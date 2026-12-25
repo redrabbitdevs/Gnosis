@@ -1,11 +1,13 @@
 import { useRef, useState, type FormEvent } from 'react';
 import type { Config } from '../core/api.ts';
 import { addHold, dropHold, PAGES } from './data.ts';
+import { useMe } from './me.ts';
 import { Failed, plural } from './ui.tsx';
 
 export function Settings({ config, onConfig }: { config: Config; onConfig: (c: Config) => void }) {
   const [error, setError] = useState('');
   const [said, setSaid] = useState('');
+  const { admin } = useMe();
   const first = useRef<HTMLInputElement>(null);
   async function add(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -32,7 +34,7 @@ export function Settings({ config, onConfig }: { config: Config; onConfig: (c: C
         {error && <Failed text={error} />}
         <p role="status" className="small soft">{said || (config.hold.length ? plural(config.hold.length, 'entry', 'entries') : 'Nothing on the list yet. Your own domains and address ranges are a good start.')}</p>
         {config.hold.length > 0 && <ul className="found">{config.hold.map((h) => (
-          <li key={h.value}><span className="what"><span className="mono">{h.value}</span>{h.why && <span className="small soft">{h.why}</span>}</span><button type="button" className="link quiet" style={{ marginRight: 0 }} aria-label={'Remove ' + h.value} onClick={() => drop(h.value)}>Remove</button></li>
+          <li key={h.value}><span className="what"><span className="mono">{h.value}</span>{h.why && <span className="small soft">{h.why}</span>}</span>{admin && <button type="button" className="link quiet" style={{ marginRight: 0 }} aria-label={'Remove ' + h.value} onClick={() => drop(h.value)}>Remove</button>}</li>
         ))}</ul>}
       </section>
     </>
