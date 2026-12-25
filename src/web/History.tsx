@@ -15,7 +15,7 @@ export function History() {
   const say = (r: HistoryRow) => VERDICTS.filter((v) => r.tally[v]).map((v) => `${r.tally[v]} ${v.toLowerCase()}`).join(', ');
   return (
     <>
-      <div className="head"><div><h1>History</h1><p className="lead">Opening a lookup shows the answers as they were and asks nothing new. Lookups are deleted after 90 days.</p></div></div>
+      <div className="head"><div><h1>History</h1><p className="lead">Opening a lookup shows the answers as they were and asks nothing new. Lookups are deleted after 90 days. What you save to a collection stays.</p></div></div>
       <label className="field" style={{ maxWidth: 520 }}>Find an indicator<input type="search" className="input" spellCheck={false} value={q} onChange={(e) => setQ(e.target.value)} /></label>
       {error && <Failed text={error} />}
       <p role="status" className="soft">{!rows ? 'Loading' : q.trim() ? (rows.length ? `Found in ${plural(rows.length, 'lookup')}, newest first.` : 'Nobody has looked that up in the last 90 days.') : rows.length ? plural(rows.length, 'lookup') + ', newest first.' : 'No lookups yet.'}</p>

@@ -2,11 +2,11 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import { createReadStream, statSync } from 'node:fs';
 import { extname, join, normalize, sep } from 'node:path';
 import { holdEntry, parse, refang, type Choices } from '../core/detect.ts';
-import { blocked, isKeyId, KEYS, sourceById, SOURCES } from '../core/sources/index.ts';
-import { rule } from '../core/verdict.ts';
+import { blocked, isKeyId, judge, KEYS, sourceById, SOURCES } from '../core/sources/index.ts';
+import { isTlp } from '../core/tlp.ts';
 import type { Config, HistoryRow, LookupView, Row } from '../core/api.ts';
-import type { Answer, IocType, KeyId, Verdict } from '../core/types.ts';
-import { ME, type Owner, type Store } from './store.ts';
+import type { IocType, KeyId, Verdict } from '../core/types.ts';
+import { ME, slim, type Owner, type Store } from './store.ts';
 import type { Runner } from './runner.ts';
 
 const MAX_BODY = 1_000_000;
@@ -22,9 +22,6 @@ const SAFE = {
 };
 
 const have = (store: Store): KeyId[] => [...new Set(store.slots().map((s) => s.id))];
-const judge = (replies: { source: string; answer: Pick<Answer, 'status' | 'summary' | 'strong'> | null }[]) =>
-  rule(replies.map((r) => { const s = sourceById(r.source); return { source: s?.name ?? r.source, judges: s?.judges ?? false, family: s?.family, answer: r.answer }; }));
-
 export function view(store: Store, id: string): LookupView | null {
   const l = store.read(id);
   if (!l) return null;
@@ -35,13 +32,13 @@ export function view(store: Store, id: string): LookupView | null {
     replies.sort((a, b) => (order.get(a.source) ?? 99) - (order.get(b.source) ?? 99));
     total += replies.length;
     waiting += replies.filter((r) => !r.stored).length;
-    const { verdict, why, top } = judge(replies.map((r) => ({ source: r.source, answer: r.stored?.answer ?? null })));
+    const team = store.team(ioc);
+    const { verdict, why, top, flagged, answered } = judge(replies.map((r) => ({ source: r.source, answer: r.stored?.answer ?? null })));
     return {
-      ...ioc, pos, verdict, why, top,
+      ...ioc, pos, verdict, why, top, flagged, answered, team, savedIn: store.savedIn(ioc),
       replies: replies.map(({ source, reused, stored }) => {
         if (!stored) return { source, answer: null };
-        const { scanners, strong: _, ...rest } = stored.answer;
-        return { source, answer: { ...rest, id: stored.id, at: stored.at, reused, hasScanners: !!scanners?.length } };
+        return { source, answer: slim(stored.answer, { id: stored.id, at: stored.at, reused }) };
       }),
       seen: store.earlier(ioc, l.at).map((e) => ({ lookup: e.lookup, at: e.at, verdict: judge(store.replies(e.lookup, e.pos)).verdict })),
     };
@@ -91,11 +88,17 @@ const perDay = (v: unknown): number => {
   return v;
 };
 
+const GONE = 'This collection does not exist. It may have been deleted.';
+const words = (v: unknown, max: number) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
+const named = (v: unknown) => words(v, 100) || refuse('Give the collection a name.');
+const label = (v: unknown) => (v === null || v === undefined ? null : isTlp(v) ? v : refuse('That is not a sharing label.'));
+function refuse(message: string): never { throw new Bad(400, message); }
+
 export function createApp(store: Store, runner: Runner, opts: { web?: string; hosts?: string[] } = {}) {
   const hosts = new Set(['localhost', '127.0.0.1', '[::1]', ...(opts.hosts ?? [])]);
 
   async function api(req: IncomingMessage, url: URL): Promise<unknown> {
-    const [, , what, id, act] = url.pathname.split('/').map(decodeURIComponent);
+    const [, , what, id, act, sub] = url.pathname.split('/').map(decodeURIComponent);
     const m = req.method;
     if (what === 'config' && m === 'GET') return config(store);
     if (what === 'history' && m === 'GET') return history(store, url.searchParams.get('q') ?? '');
@@ -126,6 +129,21 @@ export function createApp(store: Store, runner: Runner, opts: { web?: string; ho
         return view(store, id);
       }
     }
+    if (what === 'collections') return collections(req, id, act, sub, url);
+    if (what === 'records' && id && m === 'GET') return store.recordScanners(Number(id), url.searchParams.get('source') ?? '') ?? fail();
+    if (what === 'team' && m === 'PUT') {
+      const b = await readBody(req);
+      if (typeof b.type !== 'string' || typeof b.value !== 'string') throw new Bad(400, 'Could not read that request');
+      const ioc = { type: b.type as IocType, value: b.value };
+      if (b.verdict === null) store.setTeam(ioc, null, '');
+      else {
+        if (b.verdict !== 'Confirmed malicious' && b.verdict !== 'False positive') throw new Bad(400, 'Choose one of the two.');
+        const why = words(b.why, 500);
+        if (!why) throw new Bad(400, 'Add a reason, so others can trust it.');
+        store.setTeam(ioc, b.verdict, why);
+      }
+      return { team: store.team(ioc) };
+    }
     if (what === 'keys' && id && (act === 'shared' || act === 'mine')) {
       if (!isKeyId(id)) fail();
       const owner: Owner = act === 'shared' ? 'shared' : ME;
@@ -151,6 +169,45 @@ export function createApp(store: Store, runner: Runner, opts: { web?: string; ho
       return config(store);
     }
     if (what === 'hold' && m === 'DELETE') { store.dropHold(url.searchParams.get('value') ?? ''); return config(store); }
+    return fail();
+  }
+  async function collections(req: IncomingMessage, id: string | undefined, act: string | undefined, item: string | undefined, url: URL): Promise<unknown> {
+    const m = req.method;
+    if (!id) {
+      if (m === 'GET') return store.collections(refang((url.searchParams.get('q') ?? '').trim()).toLowerCase());
+      if (m !== 'POST') return fail();
+      const b = await readBody(req);
+      return { id: store.addCollection(named(b.name), label(b.tlp)) };
+    }
+    const c = store.collection(id) ?? fail(GONE);
+    if (!act) {
+      if (m === 'PUT') { const b = await readBody(req); store.editCollection(id, named(b.name), label(b.tlp)); return store.collection(id); }
+      if (m === 'DELETE') { store.dropCollection(id); return {}; }
+      return m === 'GET' ? c : fail();
+    }
+    if (act === 'items' && !item && m === 'POST') {
+      const b = await readBody(req);
+      if (typeof b.lookup !== 'string' || (b.pos !== undefined && !(Array.isArray(b.pos) && b.pos.every(Number.isInteger)))) throw new Bad(400, 'Could not read that request');
+      return store.save(id, b.lookup, b.pos, words(b.note, 5000)) ?? fail('This lookup does not exist. Lookups are deleted after 90 days.');
+    }
+    if (act === 'items' && item) {
+      if (!c.items.some((i) => i.id === item)) fail();
+      if (m === 'PUT') {
+        const b = await readBody(req);
+        const tags = Array.isArray(b.tags) ? [...new Set(b.tags.map((t: unknown) => words(t, 50)).filter(Boolean))].slice(0, 30) as string[] : [];
+        store.editItem(item, words(b.note, 5000), tags);
+      } else if (m === 'DELETE') store.dropItem(item);
+      else fail();
+      return store.collection(id);
+    }
+    if (act === 'check' && m === 'POST') {
+      await readBody(req);
+      if (c.checking) return c;
+      const keys = have(store);
+      const lookup = store.check(id, (t) => SOURCES.filter((x) => x.types.includes(t) && (!x.key || keys.includes(x.key))).map((x) => x.id));
+      runner.add(store.waiting(lookup));
+      return store.collection(id);
+    }
     return fail();
   }
   function fail(message = 'Not found'): never { throw new Bad(404, message); }

@@ -1,5 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import type { Verdict } from '../core/types.ts';
+import { isTlp, TLP, type Tlp } from '../core/tlp.ts';
+import { SERIOUS } from '../core/verdict.ts';
 
 // one shape per verdict, so it never depends on color alone
 const ICON: Record<Verdict | 'All', string> = {
@@ -12,7 +14,7 @@ const ICON: Record<Verdict | 'All', string> = {
   Unknown: 'M8 1.5a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13zM6.2 6.3a1.8 1.8 0 1 1 2.7 1.6c-.6.3-.9.6-.9 1.2M8 11.3v.3',
   'No verdict': 'M8 1.5a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13zM8 7.3v4M8 4.8v.3',
 };
-export const VERDICTS: Verdict[] = ['Malicious', 'Exploited', 'Suspicious', 'No detections', 'Unknown', 'No verdict', 'Waiting'];
+export const VERDICTS = SERIOUS;
 export const tone = (v: Verdict) => 'v-' + v.replace(' ', '-');
 
 export const Icon = ({ d, size = 16 }: { d: string; size?: number }) => (
@@ -35,3 +37,13 @@ export function Drop({ title, n, start = false, children }: { title: string; n: 
 }
 export const plural = (n: number, one: string, many = one + 's') => `${n.toLocaleString('en-US')} ${n === 1 ? one : many}`;
 export const Failed = ({ text }: { text: string }) => <p role="alert" className="error">{text}</p>;
+
+export const Tag = ({ tlp }: { tlp: Tlp | null }) => tlp ? <span className={'tlp ' + tlp.slice(4, 7).toLowerCase()}>{tlp}</span> : <span className="mute">No label</span>;
+export const LabelPicker = ({ value, onPick }: { value: Tlp | null; onPick: (t: Tlp | null) => void }) => (
+  <div className="stack" style={{ gap: 4, maxWidth: 420 }}>
+    <label className="field">Sharing label (Traffic Light Protocol)
+      <select className="input" value={value ?? ''} onChange={(e) => onPick(isTlp(e.target.value) ? e.target.value : null)}><option value="">No label</option>{Object.keys(TLP).map((t) => <option key={t}>{t}</option>)}</select>
+    </label>
+    <p role="status" className="small soft">{value ? TLP[value].means : 'Add one if the information came with a label, or should not travel freely.'}</p>
+  </div>
+);

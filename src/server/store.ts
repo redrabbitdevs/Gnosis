@@ -3,8 +3,10 @@ import { createCipheriv, createDecipheriv, randomBytes, randomUUID } from 'node:
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Answer, Ioc, IocType, KeyId } from '../core/types.ts';
-import { sourceById } from '../core/sources/index.ts';
-import type { HoldEntry } from '../core/api.ts';
+import { judge, sourceById } from '../core/sources/index.ts';
+import { worst } from '../core/verdict.ts';
+import type { Tlp } from '../core/tlp.ts';
+import type { CollectionRow, CollectionView, Decision, HoldEntry, SavedItem, SaveResult, SentAnswer, TeamVerdict, VerdictRecord } from '../core/api.ts';
 
 /** Until sign-in arrives there is one person. Shared and personal keys are already kept apart. */
 export const ME = 'me';
@@ -22,11 +24,25 @@ CREATE INDEX IF NOT EXISTS task_answer ON task (answer);
 CREATE TABLE IF NOT EXISTS source_key (id TEXT NOT NULL, owner TEXT NOT NULL, secret BLOB NOT NULL, last4 TEXT NOT NULL, per_day INTEGER NOT NULL, PRIMARY KEY (id, owner));
 CREATE TABLE IF NOT EXISTS usage (id TEXT NOT NULL, owner TEXT NOT NULL, day TEXT NOT NULL, n INTEGER NOT NULL, PRIMARY KEY (id, owner, day));
 CREATE TABLE IF NOT EXISTS hold_entry (value TEXT PRIMARY KEY, why TEXT NOT NULL, at INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS collection (id TEXT PRIMARY KEY, name TEXT NOT NULL, tlp TEXT, at INTEGER NOT NULL, person TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS saved_item (id TEXT PRIMARY KEY, collection TEXT NOT NULL REFERENCES collection(id) ON DELETE CASCADE, type TEXT NOT NULL, value TEXT NOT NULL, note TEXT NOT NULL DEFAULT '', tags TEXT NOT NULL DEFAULT '[]', at INTEGER NOT NULL, person TEXT NOT NULL, UNIQUE (collection, type, value));
+CREATE INDEX IF NOT EXISTS saved_value ON saved_item (value, type);
+CREATE TABLE IF NOT EXISTS verdict_record (id INTEGER PRIMARY KEY, item TEXT NOT NULL REFERENCES saved_item(id) ON DELETE CASCADE, at INTEGER NOT NULL, kind TEXT NOT NULL, lookup TEXT NOT NULL, body TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS record_item ON verdict_record (item, id);
+CREATE TABLE IF NOT EXISTS check_run (lookup TEXT PRIMARY KEY REFERENCES lookup(id) ON DELETE CASCADE, collection TEXT NOT NULL REFERENCES collection(id) ON DELETE CASCADE);
+CREATE INDEX IF NOT EXISTS check_for ON check_run (collection);
+CREATE TABLE IF NOT EXISTS team_verdict (id INTEGER PRIMARY KEY, type TEXT NOT NULL, value TEXT NOT NULL, verdict TEXT, why TEXT NOT NULL, at INTEGER NOT NULL, person TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS team_for ON team_verdict (value, type, id);
 `;
 
 export interface Task { lookup: string; pos: number; source: string; ioc: Ioc; fresh: boolean; asked: number }
 export interface StoredAnswer { id: number; at: number; owner: string; answer: Answer }
 
+type Snapshot = Omit<VerdictRecord, 'id' | 'at' | 'kind' | 'replies'> & { replies: { source: string; id: number; at: number; answer: Answer }[] };
+/** An answer without its long parts, which are fetched only when someone opens them. */
+export function slim({ scanners, strong: _, raw: _raw, ...rest }: Answer, more: { id: number; at: number; reused: boolean }): SentAnswer {
+  return { ...rest, ...more, hasScanners: !!scanners?.length };
+}
 const today = () => new Date().toISOString().slice(0, 10);
 
 export class Store {
@@ -95,17 +111,18 @@ export class Store {
   }
 
   // ---- lookups
-  create(asks: Ioc[], sourcesFor: (type: IocType) => string[]): string {
+  create(asks: Ioc[], sourcesFor: (type: IocType) => string[], check?: string): string {
     const id = randomUUID();
     const at = Date.now();
     const item = this.db.prepare('INSERT INTO item VALUES (?, ?, ?, ?)');
-    const task = this.db.prepare('INSERT INTO task (lookup, pos, source, asked) VALUES (?, ?, ?, ?)');
+    const task = this.db.prepare('INSERT INTO task (lookup, pos, source, asked, fresh) VALUES (?, ?, ?, ?, ?)');
     this.tx(() => {
       this.db.prepare('INSERT INTO lookup VALUES (?, ?, ?)').run(id, at, ME);
       asks.forEach((a, pos) => {
         item.run(id, pos, a.type, a.value);
-        for (const s of sourcesFor(a.type)) task.run(id, pos, s, at);
+        for (const s of sourcesFor(a.type)) task.run(id, pos, s, at, check ? 1 : 0);
       });
+      if (check) this.db.prepare('INSERT INTO check_run VALUES (?, ?)').run(id, check);
     });
     return id;
   }
@@ -134,7 +151,10 @@ export class Store {
       .run(t.ioc.type, t.ioc.value, t.source, owner, Date.now(), a.status, JSON.stringify(body), raw === undefined ? null : JSON.stringify(raw)).lastInsertRowid);
   }
   finish(t: Task, answer: number, reused: boolean) {
-    this.db.prepare('UPDATE task SET answer = ?, reused = ? WHERE lookup = ? AND pos = ? AND source = ? AND asked = ? AND answer IS NULL').run(answer, +reused, t.lookup, t.pos, t.source, t.asked);
+    this.tx(() => {
+      const done = this.db.prepare('UPDATE task SET answer = ?, reused = ? WHERE lookup = ? AND pos = ? AND source = ? AND asked = ? AND answer IS NULL').run(answer, +reused, t.lookup, t.pos, t.source, t.asked);
+      if (done.changes) this.settle(t.lookup, t.pos);
+    });
   }
   read(lookup: string): { at: number; items: { pos: number; ioc: Ioc; replies: { source: string; reused: boolean; stored: StoredAnswer | null }[] }[] } | null {
     const l = this.db.prepare('SELECT at FROM lookup WHERE id = ?').get(lookup) as any;
@@ -163,6 +183,110 @@ export class Store {
   replies(lookup: string, pos: number): { source: string; answer: Answer | null }[] {
     return (this.db.prepare('SELECT t.source, a.body FROM task t LEFT JOIN answer a ON a.id = t.answer WHERE t.lookup = ? AND t.pos = ?').all(lookup, pos) as any[]).map((r) => ({ source: r.source, answer: r.body ? JSON.parse(r.body) : null }));
   }
+  // ---- what people decided. Every change is a new row, so earlier ones are kept
+  team(ioc: Ioc): TeamVerdict | null {
+    const r = this.db.prepare('SELECT verdict, why, at FROM team_verdict WHERE value = ? AND type = ? ORDER BY id DESC LIMIT 1').get(ioc.value, ioc.type) as any;
+    return r?.verdict ? { verdict: r.verdict, why: r.why, at: r.at } : null;
+  }
+  setTeam(ioc: Ioc, verdict: Decision | null, why: string) {
+    this.db.prepare('INSERT INTO team_verdict (type, value, verdict, why, at, person) VALUES (?, ?, ?, ?, ?, ?)').run(ioc.type, ioc.value, verdict, why, Date.now(), ME);
+  }
+
+  // ---- collections
+  addCollection(name: string, tlp: Tlp | null): string {
+    const id = randomUUID();
+    this.db.prepare('INSERT INTO collection VALUES (?, ?, ?, ?, ?)').run(id, name, tlp, Date.now(), ME);
+    return id;
+  }
+  editCollection(id: string, name: string, tlp: Tlp | null) {
+    this.db.prepare('UPDATE collection SET name = ?, tlp = ? WHERE id = ?').run(name, tlp, id);
+  }
+  dropCollection(id: string) { this.db.prepare('DELETE FROM collection WHERE id = ?').run(id); }
+  editItem(id: string, note: string, tags: string[]) {
+    this.db.prepare('UPDATE saved_item SET note = ?, tags = ? WHERE id = ?').run(note, JSON.stringify(tags), id);
+  }
+  dropItem(id: string) { this.db.prepare('DELETE FROM saved_item WHERE id = ?').run(id); }
+  savedIn(ioc: Ioc): { id: string; name: string }[] {
+    return this.db.prepare('SELECT c.id, c.name FROM saved_item s JOIN collection c ON c.id = s.collection WHERE s.value = ? AND s.type = ? ORDER BY c.name').all(ioc.value, ioc.type) as any;
+  }
+
+  /** A full copy, scanners included, so it outlives the lookup it came from. Null while a source is still being asked. */
+  private snapshot(lookup: string, pos: number): Snapshot | null {
+    const replies = (this.db.prepare('SELECT t.source, a.id, a.at, a.body FROM task t LEFT JOIN answer a ON a.id = t.answer WHERE t.lookup = ? AND t.pos = ?').all(lookup, pos) as any[])
+      .map((r) => ({ source: r.source as string, id: r.id as number, at: r.at as number, answer: r.body ? JSON.parse(r.body) as Answer : null }));
+    if (replies.some((r) => !r.answer)) return null;
+    return { ...judge(replies), replies: replies as Snapshot['replies'] };
+  }
+  private addRecord(item: string, kind: 'save' | 'check', lookup: string, body: Snapshot) {
+    this.db.prepare('INSERT INTO verdict_record (item, at, kind, lookup, body) VALUES (?, ?, ?, ?, ?)').run(item, Date.now(), kind, lookup, JSON.stringify(body));
+  }
+  /** Saves finished indicators with everything behind their verdict. One that is already there gets a new record. */
+  save(collection: string, lookup: string, only: number[] | undefined, note: string): SaveResult | null {
+    if (!this.db.prepare('SELECT 1 FROM lookup WHERE id = ?').get(lookup)) return null;
+    const out = { saved: 0, updated: 0, waiting: 0 };
+    const items = this.db.prepare('SELECT pos, type, value FROM item WHERE lookup = ? ORDER BY pos').all(lookup) as any[];
+    this.tx(() => {
+      for (const i of items) {
+        if (only && !only.includes(i.pos)) continue;
+        const body = this.snapshot(lookup, i.pos);
+        if (!body) { out.waiting++; continue; }
+        const old = this.db.prepare('SELECT id FROM saved_item WHERE collection = ? AND type = ? AND value = ?').get(collection, i.type, i.value) as any;
+        const id = old?.id ?? randomUUID();
+        if (!old) this.db.prepare('INSERT INTO saved_item (id, collection, type, value, note, at, person) VALUES (?, ?, ?, ?, ?, ?, ?)').run(id, collection, i.type, i.value, note, Date.now(), ME);
+        else if (note) this.db.prepare("UPDATE saved_item SET note = CASE note WHEN '' THEN ? ELSE note || char(10) || ? END WHERE id = ?").run(note, note, id);
+        this.addRecord(id, 'save', lookup, body);
+        out[old ? 'updated' : 'saved']++;
+      }
+    });
+    return out;
+  }
+  /** Asks every source again about everything in a collection. */
+  check(collection: string, sourcesFor: (type: IocType) => string[]): string {
+    const items = this.db.prepare('SELECT type, value FROM saved_item WHERE collection = ? ORDER BY at, rowid').all(collection) as unknown as Ioc[];
+    return this.create(items, sourcesFor, collection);
+  }
+  /** Adds a record once every source has answered for one indicator in a check. */
+  private settle(lookup: string, pos: number) {
+    const s = this.db.prepare('SELECT s.id FROM check_run c JOIN item i ON i.lookup = c.lookup AND i.pos = ? JOIN saved_item s ON s.collection = c.collection AND s.type = i.type AND s.value = i.value WHERE c.lookup = ?').get(pos, lookup) as any;
+    const body = s && this.snapshot(lookup, pos);
+    // a check that nobody answered says nothing about the indicator
+    if (body && body.replies.some((r: { answer: Answer }) => r.answer.status !== 'No answer')) this.addRecord(s.id, 'check', lookup, body);
+  }
+  private records(item: string): VerdictRecord[] {
+    return (this.db.prepare('SELECT id, at, kind, body FROM verdict_record WHERE item = ? ORDER BY id DESC').all(item) as any[]).map((r) => {
+      const { replies, ...body } = JSON.parse(r.body) as Snapshot;
+      return { id: r.id, at: r.at, kind: r.kind, ...body, replies: replies.map((x) => ({ source: x.source, answer: slim(x.answer, { id: x.id, at: x.at, reused: false }) })) };
+    });
+  }
+  recordScanners(record: number, source: string): unknown[] | null {
+    const r = this.db.prepare('SELECT body FROM verdict_record WHERE id = ?').get(record) as any;
+    return r ? (JSON.parse(r.body) as Snapshot).replies.find((x) => x.source === source)?.answer.scanners ?? [] : null;
+  }
+  collection(id: string): CollectionView | null {
+    const c = this.db.prepare('SELECT id, name, tlp, at FROM collection WHERE id = ?').get(id) as any;
+    if (!c) return null;
+    const items = (this.db.prepare('SELECT id, type, value, note, tags, at FROM saved_item WHERE collection = ? ORDER BY at, rowid').all(id) as any[])
+      .map((i): SavedItem => ({ ...i, tags: JSON.parse(i.tags), team: this.team(i), records: this.records(i.id) }));
+    const run = this.db.prepare('SELECT t.lookup, count(*) AS total, sum(t.answer IS NULL) AS waiting FROM check_run c JOIN task t ON t.lookup = c.lookup WHERE c.collection = ? GROUP BY t.lookup HAVING waiting > 0 LIMIT 1').get(id) as any;
+    return { ...c, now: Date.now(), checking: run ? { ...run } : null, items };
+  }
+  collections(q: string): CollectionRow[] {
+    const all = this.db.prepare('SELECT id, name, tlp FROM collection ORDER BY at DESC, rowid DESC').all() as any[];
+    // only the verdict of the first and last record, without reading everything behind them
+    const items = this.db.prepare(`SELECT s.value, s.note, s.tags,
+      (SELECT json_extract(body, '$.verdict') FROM verdict_record WHERE item = s.id ORDER BY id LIMIT 1) AS was,
+      (SELECT json_extract(body, '$.verdict') FROM verdict_record WHERE item = s.id ORDER BY id DESC LIMIT 1) AS now,
+      (SELECT at FROM verdict_record WHERE item = s.id ORDER BY id DESC LIMIT 1) AS last
+      FROM saved_item s WHERE s.collection = ? ORDER BY s.at, s.rowid`);
+    return all.flatMap((c) => {
+      const list = items.all(c.id) as any[];
+      const has = (t: string) => t.toLowerCase().includes(q);
+      const found = q ? list.find((i) => has(i.value) || has(i.note) || (JSON.parse(i.tags) as string[]).some(has)) : undefined;
+      if (q && !has(c.name) && !found) return [];
+      return [{ ...c, count: list.length, worst: worst(list.map((i) => i.now)), changed: list.filter((i) => i.was !== i.now).length, last: list.length ? Math.max(...list.map((i) => i.last)) : null, hit: found?.value ?? '' }];
+    });
+  }
+
   tidy() {
     const old = Date.now() - KEEP_DAYS * 86400_000;
     this.tx(() => {

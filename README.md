@@ -63,6 +63,14 @@ Gnosis only looks things up. It never submits a file or URL for scanning.
 
 None of these means "safe".
 
+## Collections
+
+Saving keeps a full copy of each verdict: the reason, the rule, every source's answer and every VirusTotal scanner. It stays when the lookup is deleted after 90 days. **Check again** asks every source once more, adds a new record next to the old one, and shows what changed.
+
+- **Team verdict** marks an indicator as confirmed malicious or a false positive, with a reason. It never changes the sources' verdict.
+- **Sharing labels** follow [TLP 2.0](https://www.first.org/tlp/) and go into every export.
+- **Export** writes text, CSV, JSON or STIX 2.1. STIX holds only bad indicators and leaves out false positives.
+
 ## Settings
 
 | Variable | Default | What it does |

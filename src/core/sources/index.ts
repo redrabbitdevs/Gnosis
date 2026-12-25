@@ -3,9 +3,14 @@ import { virustotal } from './virustotal.ts';
 import { abuseipdb } from './abuseipdb.ts';
 import { bazaar, threatfox, urlhaus } from './abusech.ts';
 import { epss, kev } from './cve.ts';
+import { rule, type Reply } from '../verdict.ts';
 
 export const SOURCES: Source[] = [threatfox, urlhaus, bazaar, virustotal, abuseipdb, kev, epss];
 export const sourceById = (id: string) => SOURCES.find((s) => s.id === id);
+
+/** The verdict for one indicator, from each source's id and answer. */
+export const judge = (replies: { source: string; answer: Reply['answer'] }[]) =>
+  rule(replies.map((r) => { const s = sourceById(r.source); return { source: s?.name ?? r.source, judges: s?.judges ?? false, family: s?.family, answer: r.answer }; }));
 
 export interface KeyInfo { name: string; perMinute: number; perDay: number; signUp: string }
 /** Starting limits for a free key. The daily one can be changed for each key. */

@@ -133,6 +133,22 @@ dd { margin: 0; overflow-wrap: anywhere; }
 .scan li > span:last-child:not(.pill) { max-width: 55%; text-align: right; }
 .k-Malicious { color: #ff6b6b; } .k-Suspicious { color: #ffe14a; } .k-Clean { color: #7db0ff; } .k-No { color: var(--soft); }
 
+/* the colors and black background come from the TLP 2.0 standard */
+.tlp { display: inline-flex; align-items: center; justify-content: center; width: 148px; height: 28px; background: #000; border: 1px solid currentColor; border-radius: 3px; font-size: 13px; line-height: 1; font-weight: 600; white-space: nowrap; }
+.tlp.red { color: #ff2b2b; } .tlp.amb { color: #ffc000; } .tlp.gre { color: #33ff00; } .tlp.cle { color: #fff; }
+.tick { display: flex; align-items: flex-start; gap: 10px; min-height: 44px; padding: 10px 0; cursor: pointer; }
+.tick input { flex: none; width: 18px; height: 18px; margin: 2px 0 0; accent-color: var(--cyan); }
+.tick span { min-width: 0; overflow-wrap: anywhere; }
+.legend { padding: 0; font-weight: 600; }
+.tick small { display: block; font-size: 13px; color: var(--mute); }
+.danger { padding: 2px 16px; border: 1px solid #ff6b6b; border-radius: 4px; }
+.rec { display: flex; align-items: center; justify-content: space-between; gap: 6px 12px; flex-wrap: wrap; width: 100%; min-height: 52px; padding: 8px 12px; background: none; border: 1px solid var(--line); border-radius: 4px; text-align: left; cursor: pointer; }
+.rec:hover { border-color: var(--cyan); }
+.rec[aria-pressed=true] { background: var(--on); border-color: var(--cyan); }
+.plain th, .plain td, .plain th:first-child { padding: 8px 8px 8px 0; }
+textarea.short { min-height: 88px; flex: none; }
+textarea.out { min-height: 480px; }
+
 @media (max-width: 1320px) { .back { display: inline-flex; } }
 @media (max-width: 920px) {
   table, tbody { display: block; }
