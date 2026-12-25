@@ -41,7 +41,7 @@ export interface StoredAnswer { id: number; at: number; owner: string; answer: A
 
 type Snapshot = Omit<VerdictRecord, 'id' | 'at' | 'kind' | 'by' | 'replies'> & { replies: { source: string; id: number; at: number; answer: Answer }[] };
 /** An answer without its long parts, which are fetched only when someone opens them. */
-export function slim({ scanners, strong: _, raw: _raw, ...rest }: Answer, more: { id: number; at: number; reused: boolean }): SentAnswer {
+export function slim({ scanners, strong: _, raw: _raw, related: _r, ...rest }: Answer, more: { id: number; at: number; reused: boolean }): SentAnswer {
   return { ...rest, ...more, hasScanners: !!scanners?.length };
 }
 const today = () => new Date().toISOString().slice(0, 10);

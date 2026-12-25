@@ -1,11 +1,12 @@
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { createReadStream, statSync } from 'node:fs';
 import { extname, join, normalize, sep } from 'node:path';
-import { holdEntry, parse, refang, type Choices } from '../core/detect.ts';
+import { holdEntry, parse, refang, shape, type Choices } from '../core/detect.ts';
 import { blocked, isKeyId, judge, KEYS, sourceById, SOURCES } from '../core/sources/index.ts';
 import { isTlp } from '../core/tlp.ts';
-import type { Config, HistoryRow, LookupView, Me, Role, Row, SessionView, TeamView } from '../core/api.ts';
-import type { IocType, KeyId, Verdict } from '../core/types.ts';
+import { heldBy, hostOf } from '../core/net.ts';
+import type { Config, HistoryRow, Link, LinksView, LookupView, Me, Role, Row, SessionView, TeamView } from '../core/api.ts';
+import type { Answer, Ioc, IocType, KeyId, Verdict } from '../core/types.ts';
 import { slim, type Owner, type Store } from './store.ts';
 import { ALONE, passwordProblem, People, ROLES } from './people.ts';
 import { issuerProblem, Oidc, SsoError, type Flow } from './oidc.ts';
@@ -27,6 +28,31 @@ const SAFE = {
 
 /** The sources one person can use, with their own keys and the shared ones. */
 const have = (store: Store, who: string): KeyId[] => [...new Set(store.slots().filter((s) => s.owner === who || s.owner === 'shared').map((s) => s.id))];
+/** What the answers mention besides the indicator itself. Private addresses and unreadable values are left out. */
+function links(ioc: Ioc, replies: { source: string; answer: Answer | null }[]): Omit<Link, 'verdict' | 'held'>[] {
+  const all = new Map<string, Omit<Link, 'verdict' | 'held'>>();
+  const add = (value: string, how: string, by: string) => {
+    const c = shape(value.trim());
+    if (c.type === 'Unknown' || c.locked || c.value === ioc.value) return;
+    const key = c.type + ' ' + c.value;
+    const seen = all.get(key);
+    if (!seen) all.set(key, { type: c.type, value: c.value, how, by: [by] });
+    else if (!seen.by.includes(by)) seen.by.push(by);
+  };
+  if (ioc.type === 'URL') add(hostOf(ioc.value), 'Host of the link', 'Gnosis');
+  for (const r of replies) for (const x of r.answer?.related ?? []) add(x.value, x.how, sourceById(r.source)?.name ?? r.source);
+  return [...all.values()].slice(0, 200);
+}
+function linksOf(store: Store, id: string, pos: number, who: string): LinksView | null {
+  const l = store.read(id);
+  const item = l?.person === who ? l.items.find((i) => i.pos === pos) : null;
+  if (!item) return null;
+  const hold = store.hold().map((h) => h.value);
+  return { ...item.ioc, links: links(item.ioc, item.replies.map((r) => ({ source: r.source, answer: r.stored?.answer ?? null }))).map((x) => {
+    const e = store.earlier(x, Date.now() + 1, who, 1)[0];
+    return { ...x, verdict: e ? judge(store.replies(e.lookup, e.pos)).verdict : null, held: !!heldBy(hold, x.value) };
+  }) };
+}
 export function view(store: Store, id: string, who: string): LookupView | null {
   const l = store.read(id);
   if (!l || l.person !== who) return null;
@@ -40,7 +66,7 @@ export function view(store: Store, id: string, who: string): LookupView | null {
     const team = store.team(ioc);
     const { verdict, why, top, flagged, answered } = judge(replies.map((r) => ({ source: r.source, answer: r.stored?.answer ?? null })));
     return {
-      ...ioc, pos, verdict, why, top, flagged, answered, team, care: store.care(ioc), savedIn: store.savedIn(ioc, who),
+      ...ioc, pos, verdict, why, top, flagged, answered, team, care: store.care(ioc), links: links(ioc, replies.map((r) => ({ source: r.source, answer: r.stored?.answer ?? null }))).length, savedIn: store.savedIn(ioc, who),
       replies: replies.map(({ source, reused, stored }) => {
         if (!stored) return { source, answer: null };
         return { source, answer: slim(stored.answer, { id: stored.id, at: stored.at, reused }) };
@@ -315,7 +341,7 @@ export function createApp(store: Store, runner: Runner, opts: { web?: string; ho
     runner.add(store.waiting(store.check(me.id, id, sources(me), auto)));
   }
   const due = () => watcher.run((id, owner) => checkAgain(people.on() ? people.get(owner) ?? fail(GONE) : ALONE, id, true));
-  const sources = (me: Me) => { const keys = have(store, me.id); return (t: IocType) => SOURCES.filter((s) => s.types.includes(t) && (!s.key || keys.includes(s.key))).map((s) => s.id); };
+  const sources = (me: Me) => { const keys = have(store, me.id); return (t: IocType) => SOURCES.filter((s) => s.types.includes(t) && (!s.key || s.optional || keys.includes(s.key))).map((s) => s.id); };
 
   async function api(req: IncomingMessage, res: ServerResponse, url: URL): Promise<unknown> {
     const [, , what, id, act, sub] = url.pathname.split('/').map(decodeURIComponent);
@@ -349,6 +375,7 @@ export function createApp(store: Store, runner: Runner, opts: { web?: string; ho
     }
     if (m !== 'GET' && what !== 'collections') atLeast(what === 'keys' && act === 'shared' || what === 'hold' && m === 'DELETE' ? 'Admin' : 'Member');
     if (what === 'history' && m === 'GET') return history(store, url.searchParams.get('q') ?? '', me.id);
+    if (what === 'related' && m === 'GET') return linksOf(store, id ?? '', Number(act), me.id) ?? fail(LOST);
     if (what === 'scanners' && m === 'GET') return store.scanners(Number(id), me.id) ?? fail();
     if (what === 'lookups' && !id && m === 'POST') {
       const b = await readBody(req);

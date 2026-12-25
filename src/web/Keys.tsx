@@ -64,7 +64,7 @@ export function Keys({ config, onConfig }: { config: Config; onConfig: (c: Confi
             const names = SOURCES.filter((s) => s.key === id).map((s) => s.name);
             return (
               <tr role="row" key={id}>
-                <th role="rowheader" scope="row"><span style={{ display: 'block', fontWeight: 600 }}>{KEYS[id].name}</span>{names.length > 1 && <span className="tiny mute" style={{ display: 'block' }}>One key for {names.join(', ')}</span>}<a className="tiny" href={KEYS[id].signUp} target="_blank" rel="noopener noreferrer" aria-label={`Get a key: ${KEYS[id].name}, new tab`}>Get a key</a></th>
+                <th role="rowheader" scope="row"><span style={{ display: 'block', fontWeight: 600 }}>{KEYS[id].name}</span>{names.length > 1 && <span className="tiny mute" style={{ display: 'block' }}>One key for {names.join(', ')}</span>}{KEYS[id].note && <span className="tiny mute" style={{ display: 'block' }}>{KEYS[id].note}</span>}<a className="tiny" href={KEYS[id].signUp} target="_blank" rel="noopener noreferrer" aria-label={`Get a key: ${KEYS[id].name}, new tab`}>Get a key</a></th>
                 {cell(id, 'shared', shared)}
                 {cell(id, 'mine', mine)}
                 <td role="cell" data-label="Lookups use">{mine ? 'My key' : shared ? 'Shared key' : 'Off'}</td>
@@ -74,7 +74,7 @@ export function Keys({ config, onConfig }: { config: Config; onConfig: (c: Confi
           })}</tbody>
         </table>
       </div>
-      <p className="soft small">Always on, with no key needed: {SOURCES.filter((s) => !s.key).map((s) => s.name).join(' and ')}. Keys are encrypted on this server, and only the last four characters are ever shown.</p>
+      <p className="soft small">Always on, with no key needed: {SOURCES.filter((s) => !s.key || s.optional).map((s) => s.name).join(', ')}. Keys are encrypted on this server, and only the last four characters are ever shown.</p>
     </>
   );
 }

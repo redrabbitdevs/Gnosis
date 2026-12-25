@@ -15,6 +15,8 @@ import type { LookupView } from '../src/core/api.ts';
 const vt = (bad: number, id = 'x') => ({ data: { id, attributes: { last_analysis_date: 1766448000, last_analysis_stats: { malicious: bad, suspicious: 0, harmless: 60, undetected: 30, timeout: 4 }, last_analysis_results: { B: { engine_name: 'B', category: 'undetected', result: 'unrated' }, A: { engine_name: 'A', category: 'malicious', result: 'phishing' }, T: { category: 'timeout', result: null } } } } });
 const reply = (body: unknown, status = 200, headers = {}) => new Response(JSON.stringify(body), { status, headers });
 let sent: { url: string; init: RequestInit }[] = [];
+// sources that need no key are asked too. They know nothing here unless a test says so
+let quiet: string[] = [];
 let answer: (url: string, init: RequestInit) => Response | Promise<Response>;
 const normal = (url: string, init: RequestInit) => {
   if (url.includes('virustotal')) return url.endsWith('/nobody.example') ? reply({ error: { code: 'NotFoundError' } }, 404) : reply(vt(6));
@@ -32,8 +34,8 @@ const normal = (url: string, init: RequestInit) => {
 const opened: { server: Server; runner: Runner }[] = [];
 afterEach(() => { for (const o of opened.splice(0)) { o.runner.close(); o.server.close(); o.server.closeAllConnections(); } });
 async function start(store = new Store(':memory:')) {
-  sent = []; answer = normal; forgetCatalog();
-  const runner = new Runner(store, async (url, init = {}) => { sent.push({ url, init }); return answer(url, init); }, 5);
+  sent = []; quiet = []; answer = normal; forgetCatalog();
+  const runner = new Runner(store, async (url, init = {}) => { if (/rdap\.org|internetdb|stat\.ripe|hashlookup|osv\.dev|nvd\.nist|api\.github/.test(url)) { quiet.push(url); return reply({}, 404); } sent.push({ url, init }); return answer(url, init); }, 5);
   const server = createApp(store, runner);
   await new Promise<void>((ok) => server.listen(0, '127.0.0.1', ok));
   opened.push({ server, runner });
@@ -184,4 +186,19 @@ test('other websites cannot reach it', async () => {
   assert.equal(await raw({ host: 'localhost', 'sec-fetch-site': 'cross-site' }), 403);
   assert.equal(await raw({ host: 'localhost', 'content-type': 'text/plain' }, 'POST', '{"value":"a.example"}'), 415);
   assert.equal(await raw({ host: 'localhost' }), 200);
+});
+
+test('lists what the answers mention, and asks nothing about it', async () => {
+  const s = await start();
+  await keys(s, 'virustotal', 'urlscan', 'censys');
+  const was = answer;
+  answer = (u, i) => u.includes('urlscan') ? reply({ total: 1, results: [{ _id: 'x', page: { ip: '203.0.113.9', url: 'https://a.example/login' }, task: {} }, { page: { ip: '10.0.0.1' } }] }) : u.includes('censys') ? reply({}) : was(u, i);
+  const id = await s.look('a.example');
+  assert.equal((await s.done(id)).rows[0].links, 2);
+  await s.call('POST', 'hold', { value: '203.0.113.0/24' });
+  const n = sent.length + quiet.length;
+  const v = (await s.call('GET', `related/${id}/0`)).body;
+  assert.deepEqual(v.links.map((l: any) => [l.type, l.value, l.by[0], l.verdict, l.held]), [['IPv4', '203.0.113.9', 'urlscan.io', null, true], ['URL', 'https://a.example/login', 'urlscan.io', null, false]]);
+  assert.equal(sent.length + quiet.length, n);
+  assert.equal((await s.call('GET', `related/${id}/7`)).status, 404);
 });

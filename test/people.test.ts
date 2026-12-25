@@ -115,7 +115,7 @@ test('lookups and collections stay with their owner until they are shared', asyn
   await sam.call('PUT', 'keys/virustotal/mine', { key: 'sam-own-key', perDay: 50 });
   const id = (await sam.call('POST', 'lookups', { text: 'a.example' })).body.id;
   const v = await settled(sam, id);
-  assert.equal(s.sent()[0].key, 'sam-own-key');
+  assert.equal(s.sent().find((q) => q.url.includes('virustotal'))!.key, 'sam-own-key');
   assert.equal((await jo.call('GET', 'lookups/' + id)).status, 404);
   assert.equal((await jo.call('GET', 'scanners/' + v.rows[0].replies[0].answer.id)).status, 404);
   assert.equal((await jo.call('GET', 'history')).body.length, 0);

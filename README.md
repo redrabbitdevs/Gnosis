@@ -34,12 +34,28 @@ Gnosis only answers on your own computer by default. Before opening it to a netw
 
 | Source | Covers | Key |
 | --- | --- | --- |
-| VirusTotal | IP, domain, URL, MD5, SHA-1, SHA-256 | Yes |
-| ThreatFox, URLhaus, MalwareBazaar | IPv4, domain, URL, MD5, SHA-1, SHA-256 | One abuse.ch key for all three |
+| VirusTotal | IP, domain, URL, file hash | Yes |
+| ThreatFox, URLhaus, MalwareBazaar, YARAify | IPv4, domain, URL, file hash, imphash, TLSH | One abuse.ch key for all four |
 | AbuseIPDB | IP, IP range | Yes |
+| Kaspersky OpenTIP, MetaDefender Cloud | IP, domain, URL, file hash | Yes |
+| Pulsedive | IP, domain, URL | Yes |
+| GreyNoise, CrowdSec | IP | Yes |
+| Google Web Risk | URL | Yes |
+| Hybrid Analysis, Triage | File hash (existing reports only) | Yes |
 | CISA KEV, EPSS | CVE | No |
+| VulnCheck KEV | CVE | Yes |
+| NVD, GitHub Advisories | CVE, advisory | Optional, faster with one |
+| OSV | Package, advisory | No |
+| Chainabuse | Wallet | Yes |
+| RDAP, RIPEstat | Domain, IP, IP range, ASN | No |
+| Shodan InternetDB | IP | No |
+| Censys | IP, certificate | Yes |
+| IPinfo Lite | IP | Yes |
+| urlscan.io, AlienVault OTX | IP, domain, URL (OTX also hash and CVE) | Yes |
+| CIRCL hashlookup | File hash | No |
+| Have I Been Pwned | Email | Yes, paid |
 
-Other types (ASN, package, wallet, certificate and more) are recognized, but no source covers them yet.
+Sources that need no key are always on. The daily limits filled in for each key are starting points, so check them against your own plan.
 
 Gnosis only looks things up. It never submits a file or URL for scanning.
 
@@ -48,15 +64,15 @@ Gnosis only looks things up. It never submits a file or URL for scanning.
 - Private addresses and internal names are never sent.
 - Anything on the **Never look up** list under Settings is never sent. The server checks again right before each request.
 - Links that look private, such as password resets, are cut down to their domain unless you choose otherwise. This goes by patterns, so it can miss some.
-- For an email address, only the domain is sent.
+- For an email address, only the domain is sent, unless you add a Have I Been Pwned key. That source needs the full address.
 
 ## Verdicts
 
 | Verdict | When |
 | --- | --- |
-| Malicious | An exact abuse.ch listing, 20 or more VirusTotal scanners, or two unrelated sources that flag it |
-| Exploited | A CVE listed in CISA KEV |
-| Suspicious | One source flags it: 5 or more VirusTotal scanners, 50% AbuseIPDB confidence, or a host with malware links on URLhaus |
+| Malicious | An exact abuse.ch listing, a malicious package entry in OSV or GitHub, 20 or more VirusTotal scanners, or two unrelated sources that flag it |
+| Exploited | A CVE listed in CISA KEV or VulnCheck KEV |
+| Suspicious | One source flags it: 5 or more VirusTotal scanners, 50% AbuseIPDB confidence, a host with malware links on URLhaus, 3 MetaDefender scanners or 2 of its lists, a Triage score of 8, or another source's own bad rating |
 | No detections | At least one source knows it and none flag it |
 | Unknown | No source that answered has a record |
 | No verdict | No source judges this type, or none answered |
