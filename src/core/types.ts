@@ -27,6 +27,12 @@ export interface Answer {
   link?: string;
   /** Other indicators this answer mentions. A connection is a lead, not a verdict. */
   related?: Related[];
+  /** The number behind the status, for sources with a threshold. */
+  score?: number;
+  /** When the source last saw something bad. */
+  seen?: number;
+  /** What the team's rules made of this answer. Never stored. */
+  aside?: string;
   /** Names of malware this answer ties it to. */
   malware?: string[];
   raw?: unknown;

@@ -1,6 +1,6 @@
 import { SourceError, type Answer, type Ioc, type Source } from '../types.ts';
 import { hostOf } from '../net.ts';
-import { count, day, facts, getJson, malware } from './http.ts';
+import { count, day, facts, getJson, malware, when } from './http.ts';
 
 const NONE: Answer = { status: 'No record', summary: 'Nothing reported' };
 /** abuse.ch says what happened in the body, not in the HTTP status. True means there is something to read. */
@@ -27,7 +27,7 @@ export function readThreatFox(ioc: Ioc, body: any): Answer {
   return {
     status: 'Flagged', strong: true,
     summary: x.malware_printable && !/^unknown/i.test(x.malware_printable) ? x.malware_printable : x.threat_type_desc || 'Listed',
-    note: x.threat_type_desc, malware: malware(x.malware_printable),
+    note: x.threat_type_desc, malware: malware(x.malware_printable), seen: when(x.last_seen) ?? when(x.first_seen),
     facts: facts(['Listed as', x.ioc !== ioc.value ? x.ioc : ''], ['Confidence', x.confidence_level != null ? x.confidence_level + '%' : ''], ['First seen', day(x.first_seen)], ['Last seen', day(x.last_seen)], ['Entries', hits.length > 1 ? hits.length : '']),
     link: x.id ? 'https://threatfox.abuse.ch/ioc/' + encodeURIComponent(x.id) + '/' : undefined,
     raw: body,
@@ -42,7 +42,7 @@ export function readUrlhaus(ioc: Ioc, body: any): Answer {
       status: 'Flagged', strong: true,
       summary: body.threat === 'malware_download' ? 'Malware download' : body.threat || 'Listed',
       note: body.url_status === 'online' ? 'Still online at the last check.' : body.url_status === 'offline' ? 'Offline at the last check.' : undefined,
-      facts: facts(['Listed', day(body.date_added)], ['Tags', (body.tags ?? []).join(', ')]), link, raw: body,
+      seen: when(body.last_online) ?? when(body.date_added), facts: facts(['Listed', day(body.date_added)], ['Tags', (body.tags ?? []).join(', ')]), link, raw: body,
     };
   }
   if (ioc.type === 'Domain' || ioc.type === 'IPv4') {
@@ -57,7 +57,7 @@ export function readUrlhaus(ioc: Ioc, body: any): Answer {
     };
   }
   return {
-    status: 'Flagged', strong: true, summary: body.signature || 'Malware sample', malware: malware(body.signature),
+    status: 'Flagged', strong: true, summary: body.signature || 'Malware sample', malware: malware(body.signature), seen: when(body.lastseen) ?? when(body.firstseen),
     facts: facts(['File type', body.file_type], ['First seen', day(body.firstseen)], ['Links', body.url_count]), raw: body,
   };
 }
@@ -66,7 +66,7 @@ export function readBazaar(_: Ioc, body: any): Answer {
   if (!found(body) || !body.data?.[0]) return { ...NONE, raw: body };
   const x = body.data[0];
   return {
-    status: 'Flagged', strong: true, summary: x.signature || 'Malware sample', malware: malware(x.signature),
+    status: 'Flagged', strong: true, summary: x.signature || 'Malware sample', malware: malware(x.signature), seen: when(x.last_seen) ?? when(x.first_seen),
     facts: facts(['Name', x.file_name], ['File type', x.file_type], ['First seen', day(x.first_seen)], ['Tags', (x.tags ?? []).join(', ')]),
     link: x.sha256_hash ? 'https://bazaar.abuse.ch/sample/' + encodeURIComponent(x.sha256_hash) + '/' : undefined, raw: body,
   };

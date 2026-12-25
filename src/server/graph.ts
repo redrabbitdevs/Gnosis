@@ -1,6 +1,6 @@
 import { shape } from '../core/detect.ts';
 import { heldBy, hostOf } from '../core/net.ts';
-import { judge, sourceById } from '../core/sources/index.ts';
+import { sourceById } from '../core/sources/index.ts';
 import type { Edge, GraphView, Link, LinksView, Node } from '../core/api.ts';
 import type { Answer, Ioc } from '../core/types.ts';
 import type { Records as Store } from './records.ts';
@@ -28,7 +28,7 @@ function known(store: Store, who: string) {
   const hold = store.hold().map((h) => h.value);
   return (x: Ioc) => {
     const e = store.earlier(x, Date.now() + 1, who, 1)[0];
-    return { verdict: e ? judge(store.replies(e.lookup, e.pos)).verdict : null, held: !!heldBy(hold, x.value) };
+    return { verdict: e ? store.decide(x, store.replies(e.lookup, e.pos)).ruling.verdict : null, held: !!heldBy(hold, x.value) };
   };
 }
 export function linksOf(store: Store, id: string, pos: number, who: string): LinksView | null {

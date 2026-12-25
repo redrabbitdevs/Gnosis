@@ -42,6 +42,11 @@ export const malware = (...names: unknown[]): string[] | undefined => {
 export const known = (how: string, values: unknown): Related[] =>
   [...new Set((Array.isArray(values) ? values : []).filter((v) => typeof v === 'string' && v && v.length < 2000))].slice(0, 25).map((value) => ({ value, how }));
 
+/** A date as a number, or nothing if it cannot be read. */
+export const when = (v: unknown): number | undefined => {
+  const t = typeof v === 'number' ? v * 1000 : typeof v === 'string' && v ? +new Date(v.replace(' UTC', 'Z').replace(' ', 'T')) : NaN;
+  return Number.isFinite(t) && t > 0 ? t : undefined;
+};
 export const day = (v: unknown): string => {
   const d = typeof v === 'number' ? new Date(v * 1000) : typeof v === 'string' ? new Date(v.replace(' UTC', 'Z').replace(' ', 'T')) : null;
   return d && !isNaN(+d) ? d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }) : '';

@@ -7,7 +7,7 @@ import { SaveForm } from './SaveForm.tsx';
 import { Drop, Failed, Pill, plural, Tag, tone, VerdictIcon, VERDICTS } from './ui.tsx';
 
 type Done = SourceReply & { answer: NonNullable<SourceReply['answer']> };
-const judges = (r: SourceReply) => isJudge(r.source);
+const judges = (r: SourceReply) => isJudge(r.source) && r.answer?.status !== 'Info';
 const short = (v: string) => (v.length > 48 && !/[/.]/.test(v) ? v.slice(0, 10) + '\u2026' + v.slice(-8) : v);
 
 export function Results({ id }: { id: string }) {
@@ -110,7 +110,8 @@ function Detail({ id, row, now, save, reload, again, back }: { id: string; row: 
     ['Waiting', row.replies.filter((r) => !r.answer), false],
     ['Did not flag it', done.filter((r) => judges(r) && /^No(t flagged| record)$/.test(r.answer.status)), false],
     ['Did not answer', done.filter((r) => r.answer.status === 'No answer'), false],
-    ['Background', done.filter((r) => !judges(r) && r.answer.status !== 'No answer'), false],
+    ['Not counted', done.filter((r) => r.answer.aside && r.answer.status === 'Info'), false],
+    ['Background', done.filter((r) => !judges(r) && r.answer.status !== 'No answer' && !r.answer.aside), false],
   ];
   const reused = done.filter((r) => r.answer.reused).map((r) => r.answer.at);
   return (

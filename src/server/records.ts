@@ -1,6 +1,7 @@
 import type { Answer, Ioc, IocType, KeyId } from '../core/types.ts';
 import { judge, sourceById } from '../core/sources/index.ts';
 import { worst } from '../core/verdict.ts';
+import { STANDARD, type Policy } from '../core/policy.ts';
 import { raises, type Tlp } from '../core/tlp.ts';
 import type { RecordEvent } from './watch.ts';
 import type { Access, Care, CollectionRow, CollectionView, Decision, HoldEntry, SavedItem, SaveResult, SentAnswer, TeamVerdict, VerdictRecord } from '../core/api.ts';
@@ -36,9 +37,9 @@ CREATE INDEX IF NOT EXISTS team_for ON team_verdict (value, type, id);
 export interface Task { person: string; lookup: string; pos: number; source: string; ioc: Ioc; fresh: boolean; asked: number; /** Nobody else may learn that this was looked up. */ red: boolean }
 export interface StoredAnswer { id: number; at: number; owner: string; answer: Answer }
 
-type Snapshot = Omit<VerdictRecord, 'id' | 'at' | 'kind' | 'by' | 'replies'> & { replies: { source: string; id: number; at: number; answer: Answer }[] };
+type Snapshot = Omit<VerdictRecord, 'id' | 'at' | 'kind' | 'by' | 'replies'> & { version?: number; replies: { source: string; id: number; at: number; answer: Answer }[] };
 /** An answer without its long parts, which are fetched only when someone opens them. */
-export function slim({ scanners, strong: _, weak: _w, raw: _raw, related: _r, malware: _m, ...rest }: Answer, more: { id: number; at: number; reused: boolean }): SentAnswer {
+export function slim({ scanners, strong: _, weak: _w, raw: _raw, related: _r, malware: _m, score: _c, seen: _t, ...rest }: Answer, more: { id: number; at: number; reused: boolean }): SentAnswer {
   return { ...rest, ...more, hasScanners: !!scanners?.length };
 }
 /** Whether a lookup came with TLP:RED, checks a collection that has it now, or is where something in one came from. */
@@ -67,6 +68,7 @@ export class Records {
     this.db.exec('PRAGMA foreign_keys = ON;' + SCHEMA);
     this.addColumn('lookup', 'tlp', 'TEXT');
     this.addColumn('check_run', 'auto', 'INTEGER NOT NULL DEFAULT 0');
+    this.addColumn('team_verdict', 'saw', 'TEXT');
     this.addColumn('verdict_record', 'person', "TEXT NOT NULL DEFAULT 'me'");
   }
 
@@ -213,7 +215,7 @@ export class Records {
     return r?.verdict ? { verdict: r.verdict, why: r.why, at: r.at, by: this.name(r.person) } : null;
   }
   setTeam(who: string, ioc: Ioc, verdict: Decision | null, why: string) {
-    this.db.prepare('INSERT INTO team_verdict (type, value, verdict, why, at, person) VALUES (?, ?, ?, ?, ?, ?)').run(ioc.type, ioc.value, verdict, why, Date.now(), who);
+    this.db.prepare('INSERT INTO team_verdict (type, value, verdict, why, at, person, saw) VALUES (?, ?, ?, ?, ?, ?, ?)').run(ioc.type, ioc.value, verdict, why, Date.now(), who, verdict && JSON.stringify(this.evidence(ioc, who)));
   }
 
   // ---- collections
@@ -271,12 +273,30 @@ export class Records {
     return (this.db.prepare('SELECT c.id, c.name FROM saved_item s JOIN collection c ON c.id = s.collection WHERE s.value = ? AND s.type = ? ORDER BY c.name').all(ioc.value, ioc.type) as any[]).filter((c) => this.access(c.id, who));
   }
 
+  /** The team's rules, the current ones unless a version is asked for. */
+  rules: (version?: number) => { version: number; policy: Policy } = () => ({ version: 0, policy: STANDARD });
+  decide<T extends { source: string; answer: Answer | null }>(ioc: Ioc, replies: T[], version?: number, now?: number) {
+    const r = this.rules(version);
+    return judge(ioc, replies, r.policy, r.version, now);
+  }
+  /** What someone could see when they decided, without the long parts, so that it outlives the lookup. */
+  evidence(ioc: Ioc, who: string): { source: string; answer: Answer | null }[] | null {
+    const e = this.earlier(ioc, Date.now() + 1, who, 1)[0];
+    const saved = e ? null : (this.db.prepare('SELECT s.collection, (SELECT body FROM verdict_record WHERE item = s.id ORDER BY id DESC LIMIT 1) AS body FROM saved_item s WHERE s.value = ? AND s.type = ?').all(ioc.value, ioc.type) as any[]).find((s) => this.access(s.collection, who));
+    const all: { source: string; answer: Answer | null }[] = e ? this.replies(e.lookup, e.pos) : saved ? JSON.parse(saved.body).replies : [];
+    const out = all.filter((r) => r.answer).map((r) => { const { status, summary, strong, weak, score, seen } = r.answer!; return { source: r.source, answer: { status, summary, strong, weak, score, seen } }; });
+    return out.length ? out : null;
+  }
+
   /** A full copy, scanners included, so it outlives the lookup it came from. Null while a source is still being asked. */
   private snapshot(lookup: string, pos: number): Snapshot | null {
     const replies = (this.db.prepare('SELECT t.source, a.id, a.at, a.body FROM task t LEFT JOIN answer a ON a.id = t.answer WHERE t.lookup = ? AND t.pos = ?').all(lookup, pos) as any[])
       .map((r) => ({ source: r.source as string, id: r.id as number, at: r.at as number, answer: r.body ? JSON.parse(r.body) as Answer : null }));
     if (replies.some((r) => !r.answer)) return null;
-    return { ...judge(replies), replies: replies as Snapshot['replies'] };
+    const i = this.db.prepare('SELECT type, value FROM item WHERE lookup = ? AND pos = ?').get(lookup, pos) as any;
+    // the answers are kept as they came, with the version of the rules that judged them
+    const { version } = this.rules();
+    return { ...this.decide(i, replies).ruling, version, replies: replies as Snapshot['replies'] };
   }
   private addRecord(who: string, item: string, kind: 'save' | 'check', lookup: string, body: Snapshot) {
     this.db.prepare('INSERT INTO verdict_record (item, at, kind, lookup, body, person) VALUES (?, ?, ?, ?, ?, ?)').run(item, Date.now(), kind, lookup, JSON.stringify(body), who);
@@ -324,7 +344,9 @@ export class Records {
     // a check that nobody answered says nothing about the indicator
     if (body && body.replies.some((r: { answer: Answer }) => r.answer.status !== 'No answer')) {
       const last = this.db.prepare('SELECT body FROM verdict_record WHERE item = ? ORDER BY id DESC LIMIT 1').get(s.id) as any;
-      const was = last ? JSON.parse(last.body) as Snapshot : null;
+      const before = last ? JSON.parse(last.body) as Snapshot : null;
+      // judged by the same rules as now, so a change of rules is not reported as news about the indicator
+      const was = before && { ...before, ...this.decide({ type: s.type, value: s.value }, before.replies).ruling };
       this.addRecord(s.person, s.id, 'check', lookup, body);
       const quiet = new Set(body.replies.filter((r: { answer: Answer }) => r.answer.status === 'No answer').map((r: { source: string }) => r.source));
       this.onRecord({ item: s.id, lookup, collection: s.collection, auto: !!s.auto, ioc: { type: s.type, value: s.value }, was, now: body, silent: !!was?.replies.some((r) => r.answer.status !== 'No answer' && quiet.has(r.source)) });
@@ -332,9 +354,10 @@ export class Records {
     const run = this.db.prepare('SELECT collection FROM check_run WHERE lookup = ? AND NOT EXISTS (SELECT 1 FROM task t WHERE t.lookup = check_run.lookup AND t.answer IS NULL)').get(lookup) as any;
     if (run) this.onChecked(lookup, run.collection);
   }
-  private records(item: string): VerdictRecord[] {
+  private records({ id: item, type, value }: Ioc & { id: string }): VerdictRecord[] {
     return (this.db.prepare('SELECT id, at, kind, body, person FROM verdict_record WHERE item = ? ORDER BY id DESC').all(item) as any[]).map((r) => {
-      const { replies, ...body } = JSON.parse(r.body) as Snapshot;
+      const { replies: stored, version = 0, ...body } = JSON.parse(r.body) as Snapshot;
+      const { replies } = this.decide({ type, value }, stored, version, r.at);
       return { id: r.id, at: r.at, kind: r.kind, by: this.name(r.person), ...body, replies: replies.map((x) => ({ source: x.source, answer: slim(x.answer, { id: x.id, at: x.at, reused: false }) })) };
     });
   }
@@ -349,7 +372,7 @@ export class Records {
     const shares = this.db.prepare('SELECT person, edit FROM share WHERE collection = ?').all(id) as any[];
     const all = shares.find((x) => x.person === '*');
     const items = (this.db.prepare('SELECT id, type, value, note, tags, at FROM saved_item WHERE collection = ? ORDER BY at, rowid').all(id) as any[])
-      .map((i): SavedItem => ({ ...i, tags: JSON.parse(i.tags), team: this.team(i), care: this.care(i), records: this.records(i.id) }));
+      .map((i): SavedItem => ({ ...i, tags: JSON.parse(i.tags), team: this.team(i), care: this.care(i), records: this.records(i) }));
     const run = this.db.prepare('SELECT t.lookup, count(*) AS total, sum(t.answer IS NULL) AS waiting FROM check_run c JOIN task t ON t.lookup = c.lookup WHERE c.collection = ? GROUP BY t.lookup HAVING waiting > 0 LIMIT 1').get(id) as any;
     return { ...c, access, owner: this.name(person), everyone: all ? { edit: !!all.edit } : null, shares: shares.filter((x) => x !== all).map((x) => ({ person: x.person, name: this.name(x.person), edit: !!x.edit })), now: Date.now(), checking: run ? { ...run } : null, items,
       labels: (this.db.prepare('SELECT at, person, was, now FROM label_change WHERE collection = ? ORDER BY id DESC LIMIT 20').all(id) as any[]).map((l) => ({ at: l.at, by: this.name(l.person), was: l.was, now: l.now })) };

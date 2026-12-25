@@ -202,3 +202,13 @@ textarea.out { min-height: 480px; }
 .named { display: flex; align-items: center; gap: 14px; }
 .named .check { flex: none; width: 18px; height: 18px; margin: 0; accent-color: var(--cyan); }
 .named .pick { flex: 1; min-width: 0; width: auto; margin: -4px 0; }
+
+/* verdict rules and source health */
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+fieldset:disabled .input { color: var(--soft); border-color: var(--line); }
+.trust { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 16px 20px; }
+.big-dl { font-size: 15px; }
+.state { display: inline-flex; align-items: center; gap: 6px; font-weight: 500; }
+.s-ok { color: #7ff0b5; } .s-warn { color: var(--warn); } .s-bad { color: var(--bad); } .s-none { color: var(--mute); }
+.use { display: block; width: 96px; height: 5px; margin-top: 5px; border: 1px solid var(--control); border-radius: 2px; background: #1b2040; }
+.use i { display: block; height: 100%; background: var(--cyan); }

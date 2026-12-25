@@ -1,4 +1,5 @@
 import type { Answer, Ioc, IocType, KeyId, Verdict } from './types.ts';
+import type { Policy } from './policy.ts';
 import type { Tlp } from './tlp.ts';
 
 /** What the local server sends to the screens. */
@@ -44,6 +45,13 @@ export interface Row extends Ioc {
 /** `held` means it is on the never look up list. */
 export interface Link extends Ioc { how: string; by: string[]; verdict: Verdict | null; held: boolean }
 export interface LinksView extends Ioc { tlp: Tlp | null; links: Link[] }
+export interface RulesView { version: number; policy: Policy; /** Newest first. */ history: { version: number; at: number; by: string; why: string }[] }
+/** How the rules compare with what people decided. `unknown` are those whose answers are no longer kept. */
+export interface Agreement { decided: number; unknown: number; right: number; missed: number; alarms: number; sources: { id: string; right: number; missed: number; alarms: number }[]; differ: (Ioc & { verdict: Verdict; team: Decision; why: string; at: number; by: string })[] }
+export interface Preview { looked: number; changed: number; examples: { value: string; was: Verdict; now: Verdict }[]; decided: number; before: number; after: number }
+export type Health = 'Working' | 'Trouble' | 'Limit reached' | 'Key refused' | 'Not used yet' | 'Off';
+/** The last 7 days. Times are in milliseconds, and `old` counts saved answers from more than 30 days ago. */
+export interface HealthRow { id: string; name: string; state: Health; why: string; ok: number; failed: number; limit: number; reused: number; average: number; slowest: number; lastOk: number | null; used: number | null; perDay: number | null; old: number }
 /** `held` ones are never looked up. */
 export interface Node { key: string; type: IocType | 'Malware'; value: string; kind: 'saved' | 'found' | 'malware'; verdict: Verdict | null; held: boolean }
 export interface Edge { from: string; to: string; how: string; by: string[] }

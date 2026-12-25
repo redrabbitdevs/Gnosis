@@ -41,6 +41,10 @@ export function Settings({ config, onConfig }: { config: Config; onConfig: (c: C
   return (
     <>
       <div className="head"><div><h1>Settings</h1>{PAGES && <p className="lead">Everything is kept in this browser, on this device.</p>}</div></div>
+      <section className="panel between">
+        <div style={{ flex: '1 1 320px' }}><h2>Verdict rules</h2><p className="soft">How many sources must agree, how far each one is trusted, how long reports count, and how often the result matches your team’s verdicts.</p></div>
+        <a className="btn" href="#/rules">Open verdict rules</a>
+      </section>
       <section className="panel stack">
         <div><h2>Never look up</h2><p className="soft">Anything here stays inside Gnosis. No source is ever told about it. A domain covers everything under it, and a range covers every address in it. Private addresses are always held back. Anyone who can look things up can add an entry, and only admins can remove one.</p></div>
         <form className="row" style={{ alignItems: 'flex-end', gap: 16 }} onSubmit={add}>

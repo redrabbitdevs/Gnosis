@@ -16,6 +16,8 @@ export class Runner {
   private lanes = new Map<string, Lane>();
   private refused = new Set<string>();
   private closed = false;
+  /** Told how each question went, but not what it was. */
+  note: (source: string, what: 'ok' | 'failed' | 'limit' | 'key' | 'reused', ms?: number, why?: string) => void = () => {};
   private store: Store;
   private retryMs: number;
 
@@ -78,11 +80,11 @@ export class Runner {
       if (this.lane(t) !== name) { lane.queue.shift(); this.add([t]); continue; }
       const owner = slot?.owner ?? 'shared';
       const ready = this.store.reuse(t, t.person);
-      if (ready !== null) { lane.queue.shift(); this.store.finish(t, ready, true); continue; }
+      if (ready !== null) { lane.queue.shift(); this.store.finish(t, ready, true); this.note(t.source, 'reused'); continue; }
       const pace = slot && source.key ? KEYS[source.key].perMinute : source.perMinute;
       if (source.key && slot) {
         if (this.refused.has(name)) { lane.queue.shift(); this.end(t, silent('The API key was refused')); continue; }
-        if (slot.used >= slot.perDay) { lane.queue.shift(); this.end(t, silent('Daily limit reached')); continue; }
+        if (slot.used >= slot.perDay) { lane.queue.shift(); this.note(t.source, 'limit', 0, 'Daily limit reached'); this.end(t, silent('Daily limit reached')); continue; }
       }
       if (pace) {
         const now = Date.now();
@@ -94,9 +96,10 @@ export class Runner {
       }
       lane.queue.shift();
       lane.busy++;
+      const began = Date.now();
       this.ask(source, t.ioc, slot?.key ?? '').then(
-        (a) => { if (this.store.isWaiting(t)) this.store.finish(t, this.store.addAnswer(t, t.red ? t.person : owner, a), false); },
-        (e) => this.failed(name, t, e instanceof SourceError && e.kind === 'key' && !slot ? new SourceError('down', 'Refused the request') : e),
+        (a) => { this.note(t.source, 'ok', Date.now() - began); if (this.store.isWaiting(t)) this.store.finish(t, this.store.addAnswer(t, t.red ? t.person : owner, a), false); },
+        (e) => { const s = e instanceof SourceError ? e : null; this.note(t.source, s?.kind === 'key' && slot ? 'key' : s?.kind === 'limit' ? 'limit' : 'failed', Date.now() - began, s?.message ?? 'Sent something unexpected'); this.failed(name, t, e instanceof SourceError && e.kind === 'key' && !slot ? new SourceError('down', 'Refused the request') : e); },
       ).catch((e) => console.error('Could not store an answer:', (e as Error).message)).finally(() => {
         lane.busy--;
         this.pump(name);
