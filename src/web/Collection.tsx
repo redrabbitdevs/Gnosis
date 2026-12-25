@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import type { CollectionView, SavedItem, VerdictRecord } from '../core/api.ts';
 import type { Tlp } from '../core/tlp.ts';
-import { sourceName, SourceAnswer, TeamDrop } from './answers.tsx';
+import { WatchPanel } from './WatchPanel.tsx';
+import { CareNote, sourceName, SourceAnswer, TeamDrop } from './answers.tsx';
 import { call, date, dateTime } from './data.ts';
 import { useMe } from './me.ts';
 import { SharePanel } from './SharePanel.tsx';
@@ -73,6 +74,7 @@ export function Collection({ id }: { id: string }) {
       {error && <Failed text={error} />}
       {sharing && <SharePanel data={data} set={(person, way) => { act('PUT', '/share', { person, way }).catch(() => {}); }} onClose={() => setSharing(false)} />}
       {edit && <Edit data={data} onSave={(name, tlp) => act('PUT', '', { name, tlp }).then(() => setEdit(false), () => {})} onClose={() => setEdit(false)} onError={setError} />}
+      {n > 0 && <WatchPanel key={JSON.stringify(data.watch)} data={data} set={(w) => { act('PUT', '/watch', w).catch(() => {}); }} />}
       {n > 0 && <div role="group" aria-label="Filter indicators" className="row">
         {([['All', false, n], ['Changed since saving', true, changed.length]] as const).map(([name, on, k]) => <button type="button" key={name} className="chip" aria-pressed={only === on} onClick={() => setOnly(on)}>{name}<b>{k}</b></button>)}
       </div>}
@@ -137,6 +139,7 @@ function Detail({ canEdit, item, now, reload, act, back }: { canEdit: boolean; i
         <h2>{item.value}</h2>
         <Pill v={latest(item).verdict} />
         <p className="soft">Saved {date(item.at)}</p>
+        <CareNote care={item.care} />
       </div>
       <div className="drops">
         <Drop title="Verdicts on record" n={plural(item.records.length, 'record')} start>

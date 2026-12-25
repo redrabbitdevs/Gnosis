@@ -20,13 +20,13 @@ function fromCollection(c: CollectionView): Loaded {
   return { title: c.name, tlp: c.tlp, waiting: 0, rows: c.items.map((i) => {
     const { verdict, why, flagged, answered, replies, at } = i.records[0];
     const was = i.records.at(-1)!;
-    return { id: i.id, type: i.type, value: i.value, verdict, why, flagged, answered, evidence: flags(replies), team: i.team, note: i.note, tags: i.tags, saved: i.at, checked: at, changed: was.verdict !== verdict || was.flagged !== flagged };
+    return { id: i.id, type: i.type, value: i.value, verdict, why, flagged, answered, evidence: flags(replies), team: i.team, care: i.care.map((c) => c.name), note: i.note, tags: i.tags, saved: i.at, checked: at, changed: was.verdict !== verdict || was.flagged !== flagged };
   }) };
 }
 function fromLookup(l: LookupView): Loaded {
   const done = l.rows.filter((r) => r.replies.every((x) => x.answer));
   return { title: 'Lookup', tlp: l.tlp, waiting: l.rows.length - done.length, rows: done.map((r) => ({
-    id: crypto.randomUUID(), type: r.type, value: r.value, verdict: r.verdict, why: r.why, flagged: r.flagged, answered: r.answered, evidence: flags(r.replies), team: r.team, note: '', tags: [], saved: l.at,
+    id: crypto.randomUUID(), type: r.type, value: r.value, verdict: r.verdict, why: r.why, flagged: r.flagged, answered: r.answered, evidence: flags(r.replies), team: r.team, care: r.care.map((c) => c.name), note: '', tags: [], saved: l.at,
     checked: Math.max(l.at, ...r.replies.map((x) => x.answer!.at)), changed: false,
   })) };
 }

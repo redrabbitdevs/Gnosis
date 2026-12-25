@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { LookupView, Row, SourceReply } from '../core/api.ts';
 import type { Verdict } from '../core/types.ts';
 import { ago, call, dateTime } from './data.ts';
-import { isJudge, SourceAnswer, TeamDrop } from './answers.tsx';
+import { CareNote, isJudge, SourceAnswer, TeamDrop } from './answers.tsx';
 import { SaveForm } from './SaveForm.tsx';
 import { Drop, Failed, Pill, plural, Tag, tone, VerdictIcon, VERDICTS } from './ui.tsx';
 
@@ -78,7 +78,7 @@ export function Results({ id }: { id: string }) {
                 <td role="cell" data-label="Type">{r.type}</td>
                 <td role="cell" data-label="Verdict"><Pill v={r.verdict} />{r.team && <span className="tiny" style={{ display: 'block', marginTop: 6 }}>Team: {r.team.verdict}</span>}</td>
                 <td role="cell" data-label="Sources"><Meter row={r} /></td>
-                <td role="cell" data-label="Strongest evidence">{r.top}</td>
+                <td role="cell" data-label="Strongest evidence">{r.top}{r.care.length > 0 && <span className="tiny mute" style={{ display: 'block' }}>{r.care[0].name}</span>}</td>
               </tr>
             ))}</tbody>
           </table>
@@ -121,6 +121,7 @@ function Detail({ row, now, save, reload, again, back }: { row: Row; now: number
         <h2>{row.value}</h2>
         <Pill v={row.verdict} />
         <p>{row.why}</p>
+        <CareNote care={row.care} />
         {row.savedIn.length > 0 && <p className="small soft">Saved in {row.savedIn.map((c, i) => <span key={c.id}>{i > 0 && ', '}<a href={'#/collection/' + c.id}>{c.name}</a></span>)}.</p>}
         <button type="button" className="btn" onClick={save}>Save this one</button>
       </div>

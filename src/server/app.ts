@@ -10,6 +10,8 @@ import { slim, type Owner, type Store } from './store.ts';
 import { ALONE, passwordProblem, People, ROLES } from './people.ts';
 import { issuerProblem, Oidc, SsoError, type Flow } from './oidc.ts';
 import type { Runner } from './runner.ts';
+import { Safe } from './safe.ts';
+import { Watcher } from './watch.ts';
 
 const MAX_BODY = 1_000_000;
 const MAX_ITEMS = 1000;
@@ -38,7 +40,7 @@ export function view(store: Store, id: string, who: string): LookupView | null {
     const team = store.team(ioc);
     const { verdict, why, top, flagged, answered } = judge(replies.map((r) => ({ source: r.source, answer: r.stored?.answer ?? null })));
     return {
-      ...ioc, pos, verdict, why, top, flagged, answered, team, savedIn: store.savedIn(ioc, who),
+      ...ioc, pos, verdict, why, top, flagged, answered, team, care: store.care(ioc), savedIn: store.savedIn(ioc, who),
       replies: replies.map(({ source, reused, stored }) => {
         if (!stored) return { source, answer: null };
         return { source, answer: slim(stored.answer, { id: stored.id, at: stored.at, reused }) };
@@ -100,11 +102,14 @@ const email = (v: unknown) => { const e = words(v, 200).toLowerCase(); return /^
 const strong = (v: unknown, p: { name: string; email: string }): string => { const why = passwordProblem(v, p); return why ? refuse(why) : v as string; };
 function refuse(message: string): never { throw new Bad(400, message); }
 
-export function createApp(store: Store, runner: Runner, opts: { web?: string; hosts?: string[]; url?: string; people?: People; http?: typeof fetch } = {}) {
+export function createApp(store: Store, runner: Runner, opts: { web?: string; hosts?: string[]; url?: string; people?: People; safe?: Safe; watcher?: Watcher; http?: typeof fetch } = {}) {
   const home = opts.url ? new URL(opts.url) : null;
   const hosts = new Set(['localhost', '127.0.0.1', '[::1]', ...(home ? [home.hostname] : []), ...(opts.hosts ?? [])]);
   const https = home?.protocol === 'https:';
   const people = opts.people ?? new People(store);
+  const safe = opts.safe ?? new Safe(store);
+  store.care = (ioc) => safe.check(ioc);
+  const watcher = opts.watcher ?? new Watcher(store, opts.http);
   const oidc = new Oidc(opts.http);
   // the browser sends a __Host- cookie only over https and only to this exact address
   const COOKIE = https ? '__Host-gnosis' : 'gnosis';
@@ -302,6 +307,14 @@ export function createApp(store: Store, runner: Runner, opts: { web?: string; ho
     }
     store.countUse('lookup', me.id, n);
   }
+  /** Asks again about a whole collection, with its rules and limits. Scheduled checks run as the collection's owner. */
+  function checkAgain(me: Me, id: string, auto = false) {
+    const c = store.collection(id, me.id) ?? fail(GONE);
+    if (c.checking || !c.items.length) return;
+    charge(me, c.items);
+    runner.add(store.waiting(store.check(me.id, id, sources(me), auto)));
+  }
+  const due = () => watcher.run((id, owner) => checkAgain(people.on() ? people.get(owner) ?? fail(GONE) : ALONE, id, true));
   const sources = (me: Me) => { const keys = have(store, me.id); return (t: IocType) => SOURCES.filter((s) => s.types.includes(t) && (!s.key || keys.includes(s.key))).map((s) => s.id); };
 
   async function api(req: IncomingMessage, res: ServerResponse, url: URL): Promise<unknown> {
@@ -317,6 +330,23 @@ export function createApp(store: Store, runner: Runner, opts: { web?: string; ho
     if (what === 'team-names' && m === 'GET') { atLeast('Member'); return people.on() ? people.list().filter((p) => p.id !== me.id).map((p) => ({ id: p.id, name: p.name, role: p.role })) : []; }
     if (what === 'people') { atLeast('Admin'); return manage(req, me, id, act, sub); }
     if (what === 'config' && m === 'GET') return config(store, me.id);
+    if (what === 'alerts' && m === 'GET') return watcher.alerts(me.id);
+    if (what === 'alerts' && id === 'read' && m === 'POST') { const b = await readBody(req); if (Number.isInteger(b.upto)) watcher.read(me.id, b.upto); return watcher.alerts(me.id); }
+    if (what === 'safety') {
+      if (m !== 'GET') {
+        atLeast('Admin');
+        const b = await readBody(req);
+        if (id === 'list' && m === 'PUT' && typeof b.id === 'string') { safe.set(b.id, b.on === true); people.log(me.id, 'Changed the known-safe warnings'); }
+        else if (id === 'messages' && m === 'PUT') {
+          const hook = b.hook === undefined ? undefined : words(b.hook, 2000);
+          if (hook && URL.parse(hook)?.protocol !== 'https:') refuse('The webhook address must start with https://.');
+          watcher.configure(hook, b.quiet !== false);
+          people.log(me.id, 'Changed where alerts are sent');
+        } else if (id === 'test' && m === 'POST') { try { await watcher.send('Gnosis: this is a test. Alerts will look like this.'); } catch (e) { refuse((e as Error).message); } }
+        else fail();
+      }
+      return { lists: safe.lists(), alerts: watcher.settings() };
+    }
     if (m !== 'GET' && what !== 'collections') atLeast(what === 'keys' && act === 'shared' || what === 'hold' && m === 'DELETE' ? 'Admin' : 'Member');
     if (what === 'history' && m === 'GET') return history(store, url.searchParams.get('q') ?? '', me.id);
     if (what === 'scanners' && m === 'GET') return store.scanners(Number(id), me.id) ?? fail();
@@ -404,14 +434,14 @@ export function createApp(store: Store, runner: Runner, opts: { web?: string; ho
     const m = req.method;
     const cap = <T extends { access: string }>(c: T): T => (me.role === 'Viewer' ? { ...c, access: 'view' } : c);
     if (!id) {
-      if (m === 'GET') return store.collections(refang((url.searchParams.get('q') ?? '').trim()).toLowerCase(), me.id).map(cap);
+      if (m === 'GET') return store.collections(refang((url.searchParams.get('q') ?? '').trim()).toLowerCase(), me.id).map((c) => ({ ...cap(c), every: watcher.get(c.id)?.days ?? 0 }));
       if (m !== 'POST') return fail();
       if (me.role === 'Viewer') throw new Bad(403, 'Viewers can only read. Ask an admin to make you a member.');
       const b = await readBody(req);
       return { id: store.addCollection(me.id, named(b.name), label(b.tlp)) };
     }
     const c = cap(store.collection(id, me.id) ?? fail(GONE));
-    const now = () => cap(store.collection(id, me.id)!);
+    const now = () => ({ ...cap(store.collection(id, me.id)!), watch: watcher.get(id) });
     if (m !== 'GET' && c.access === 'view') throw new Bad(403, 'You can read this collection but not change it.');
     if (act === 'share' && m === 'PUT') {
       if (c.access !== 'owner') throw new Bad(403, 'Only its owner can share this collection.');
@@ -427,7 +457,15 @@ export function createApp(store: Store, runner: Runner, opts: { web?: string; ho
     if (!act) {
       if (m === 'PUT') { const b = await readBody(req); store.editCollection(id, named(b.name), label(b.tlp)); return now(); }
       if (m === 'DELETE') { if (c.access !== 'owner') throw new Bad(403, 'Only its owner can delete this collection.'); store.dropCollection(id); return {}; }
-      return m === 'GET' ? c : fail();
+      return m === 'GET' ? now() : fail();
+    }
+    if (act === 'watch' && m === 'PUT') {
+      // it runs with the owner's keys, so only the owner decides
+      if (c.access !== 'owner') throw new Bad(403, 'Only its owner can change automatic rechecks.');
+      const b = await readBody(req);
+      if (![0, 1, 7].includes(b.days) || ![30, 90, 365].includes(b.keep) || !['verdict', 'count'].includes(b.alert)) refuse('Could not read that request');
+      watcher.set(id, b.days, b.keep, b.alert);
+      return now();
     }
     if (act === 'items' && !item && m === 'POST') {
       const b = await readBody(req);
@@ -446,10 +484,7 @@ export function createApp(store: Store, runner: Runner, opts: { web?: string; ho
     }
     if (act === 'check' && m === 'POST') {
       await readBody(req);
-      if (c.checking) return c;
-      charge(me, c.items);
-      const lookup = store.check(me.id, id, sources(me));
-      runner.add(store.waiting(lookup));
+      checkAgain(me, id);
       return now();
     }
     return fail();
@@ -468,7 +503,7 @@ export function createApp(store: Store, runner: Runner, opts: { web?: string; ho
     else createReadStream(path).on('error', () => res.destroy()).pipe(res);
   }
 
-  return createServer(async (req, res) => {
+  const server = createServer(async (req, res) => {
     const send = (status: number, body: unknown) => { if (!res.headersSent) res.writeHead(status, { ...SAFE, 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }); res.end(JSON.stringify(body)); };
     try {
       // other websites must not be able to reach this through the browser
@@ -488,4 +523,5 @@ export function createApp(store: Store, runner: Runner, opts: { web?: string; ho
       send(500, { error: 'Something went wrong on the server. Its log has the details.' });
     }
   });
+  return Object.assign(server, { due });
 }

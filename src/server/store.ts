@@ -6,7 +6,8 @@ import type { Answer, Ioc, IocType, KeyId } from '../core/types.ts';
 import { judge, sourceById } from '../core/sources/index.ts';
 import { worst } from '../core/verdict.ts';
 import { raises, type Tlp } from '../core/tlp.ts';
-import type { Access, CollectionRow, CollectionView, Decision, HoldEntry, SavedItem, SaveResult, SentAnswer, TeamVerdict, VerdictRecord } from '../core/api.ts';
+import type { RecordEvent } from './watch.ts';
+import type { Access, Care, CollectionRow, CollectionView, Decision, HoldEntry, SavedItem, SaveResult, SentAnswer, TeamVerdict, VerdictRecord } from '../core/api.ts';
 
 /** Whose key or answer it is: 'shared', or a person's id. */
 export type Owner = string;
@@ -54,6 +55,7 @@ export class Store {
     this.db = new DatabaseSync(dir === ':memory:' ? dir : join(dir, 'gnosis.db'));
     this.db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 3000;' + SCHEMA);
     this.addColumn('lookup', 'tlp', 'TEXT');
+    this.addColumn('check_run', 'auto', 'INTEGER NOT NULL DEFAULT 0');
     this.addColumn('verdict_record', 'person', "TEXT NOT NULL DEFAULT 'me'");
     this.master = secret ? Buffer.from(secret, 'base64') : dir === ':memory:' ? randomBytes(32) : keyFile(join(dir, 'secret.key'));
     if (this.master.length !== 32) throw new Error('GNOSIS_SECRET must be 32 bytes in base64. Make one with: openssl rand -base64 32');
@@ -128,7 +130,7 @@ export class Store {
   }
 
   // ---- lookups
-  create(who: string, asks: Ioc[], sourcesFor: (type: IocType) => string[], opts: { check?: string; tlp?: Tlp | null } = {}): string {
+  create(who: string, asks: Ioc[], sourcesFor: (type: IocType) => string[], opts: { check?: string; auto?: boolean; tlp?: Tlp | null } = {}): string {
     const { check, tlp } = opts;
     const id = randomUUID();
     const at = Date.now();
@@ -140,7 +142,7 @@ export class Store {
         item.run(id, pos, a.type, a.value);
         for (const s of sourcesFor(a.type)) task.run(id, pos, s, at, check ? 1 : 0);
       });
-      if (check) this.db.prepare('INSERT INTO check_run VALUES (?, ?)').run(id, check);
+      if (check) this.db.prepare('INSERT INTO check_run VALUES (?, ?, ?)').run(id, check, opts.auto ? 1 : 0);
     });
     return id;
   }
@@ -292,19 +294,32 @@ export class Store {
     return out;
   }
   /** Asks every source again about everything in a collection. */
-  check(who: string, collection: string, sourcesFor: (type: IocType) => string[]): string {
+  check(who: string, collection: string, sourcesFor: (type: IocType) => string[], auto = false): string {
     const items = this.db.prepare('SELECT type, value FROM saved_item WHERE collection = ? ORDER BY at, rowid').all(collection) as unknown as Ioc[];
-    return this.create(who, items, sourcesFor, { check: collection });
+    return this.create(who, items, sourcesFor, { check: collection, auto });
   }
   checkOf(lookup: string): string | null {
     return (this.db.prepare('SELECT collection FROM check_run WHERE lookup = ?').get(lookup) as any)?.collection ?? null;
   }
+  /** Set by whoever wants to know about new records and finished checks. */
+  onRecord: (e: RecordEvent) => void = () => {};
+  onChecked: (lookup: string, collection: string) => void = () => {};
+  /** What is known about a value without asking anyone. */
+  care: (ioc: Ioc) => Care[] = () => [];
   /** Adds a record once every source has answered for one indicator in a check. */
   private settle(lookup: string, pos: number) {
-    const s = this.db.prepare('SELECT s.id, l.person FROM check_run c JOIN lookup l ON l.id = c.lookup JOIN item i ON i.lookup = c.lookup AND i.pos = ? JOIN saved_item s ON s.collection = c.collection AND s.type = i.type AND s.value = i.value WHERE c.lookup = ?').get(pos, lookup) as any;
+    const s = this.db.prepare('SELECT s.id, s.type, s.value, l.person, c.collection, c.auto FROM check_run c JOIN lookup l ON l.id = c.lookup JOIN item i ON i.lookup = c.lookup AND i.pos = ? JOIN saved_item s ON s.collection = c.collection AND s.type = i.type AND s.value = i.value WHERE c.lookup = ?').get(pos, lookup) as any;
     const body = s && this.snapshot(lookup, pos);
     // a check that nobody answered says nothing about the indicator
-    if (body && body.replies.some((r: { answer: Answer }) => r.answer.status !== 'No answer')) this.addRecord(s.person, s.id, 'check', lookup, body);
+    if (body && body.replies.some((r: { answer: Answer }) => r.answer.status !== 'No answer')) {
+      const last = this.db.prepare('SELECT body FROM verdict_record WHERE item = ? ORDER BY id DESC LIMIT 1').get(s.id) as any;
+      const was = last ? JSON.parse(last.body) as Snapshot : null;
+      this.addRecord(s.person, s.id, 'check', lookup, body);
+      const quiet = new Set(body.replies.filter((r: { answer: Answer }) => r.answer.status === 'No answer').map((r: { source: string }) => r.source));
+      this.onRecord({ item: s.id, lookup, collection: s.collection, auto: !!s.auto, ioc: { type: s.type, value: s.value }, was, now: body, silent: !!was?.replies.some((r) => r.answer.status !== 'No answer' && quiet.has(r.source)) });
+    }
+    const run = this.db.prepare('SELECT collection FROM check_run WHERE lookup = ? AND NOT EXISTS (SELECT 1 FROM task t WHERE t.lookup = check_run.lookup AND t.answer IS NULL)').get(lookup) as any;
+    if (run) this.onChecked(lookup, run.collection);
   }
   private records(item: string): VerdictRecord[] {
     return (this.db.prepare('SELECT id, at, kind, body, person FROM verdict_record WHERE item = ? ORDER BY id DESC').all(item) as any[]).map((r) => {
@@ -316,18 +331,18 @@ export class Store {
     const r = this.db.prepare('SELECT v.body, s.collection FROM verdict_record v JOIN saved_item s ON s.id = v.item WHERE v.id = ?').get(record) as any;
     return r && this.access(r.collection, who) ? (JSON.parse(r.body) as Snapshot).replies.find((x) => x.source === source)?.answer.scanners ?? [] : null;
   }
-  collection(id: string, who: string): CollectionView | null {
+  collection(id: string, who: string): Omit<CollectionView, 'watch'> | null {
     const access = this.access(id, who);
     if (!access) return null;
     const { person, ...c } = this.db.prepare('SELECT id, name, tlp, at, person FROM collection WHERE id = ?').get(id) as any;
     const shares = this.db.prepare('SELECT person, edit FROM share WHERE collection = ?').all(id) as any[];
     const all = shares.find((x) => x.person === '*');
     const items = (this.db.prepare('SELECT id, type, value, note, tags, at FROM saved_item WHERE collection = ? ORDER BY at, rowid').all(id) as any[])
-      .map((i): SavedItem => ({ ...i, tags: JSON.parse(i.tags), team: this.team(i), records: this.records(i.id) }));
+      .map((i): SavedItem => ({ ...i, tags: JSON.parse(i.tags), team: this.team(i), care: this.care(i), records: this.records(i.id) }));
     const run = this.db.prepare('SELECT t.lookup, count(*) AS total, sum(t.answer IS NULL) AS waiting FROM check_run c JOIN task t ON t.lookup = c.lookup WHERE c.collection = ? GROUP BY t.lookup HAVING waiting > 0 LIMIT 1').get(id) as any;
     return { ...c, access, owner: this.name(person), everyone: all ? { edit: !!all.edit } : null, shares: shares.filter((x) => x !== all).map((x) => ({ person: x.person, name: this.name(x.person), edit: !!x.edit })), now: Date.now(), checking: run ? { ...run } : null, items };
   }
-  collections(q: string, who: string): CollectionRow[] {
+  collections(q: string, who: string): Omit<CollectionRow, 'every'>[] {
     const all = this.db.prepare('SELECT id, name, tlp, person FROM collection ORDER BY at DESC, rowid DESC').all() as any[];
     // only the verdict of the first and last record, without reading everything behind them
     const items = this.db.prepare(`SELECT s.value, s.note, s.tags,

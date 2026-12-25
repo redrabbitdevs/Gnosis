@@ -1,10 +1,10 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import type { Decision, SentAnswer, TeamVerdict } from '../core/api.ts';
+import type { Care, Decision, SentAnswer, TeamVerdict } from '../core/api.ts';
 import { sourceById } from '../core/sources/index.ts';
 import type { Ioc, Scanner, ScannerKind, Verdict } from '../core/types.ts';
 import { ago, call, dateTime } from './data.ts';
 import { useMe } from './me.ts';
-import { Chevron, Drop, Failed, tone } from './ui.tsx';
+import { Chevron, Drop, Failed, Shield, tone } from './ui.tsx';
 
 export const sourceName = (id: string) => sourceById(id)?.name ?? id;
 export const isJudge = (id: string) => !!sourceById(id)?.judges;
@@ -58,6 +58,11 @@ function Scanners({ path }: { path: string }) {
     </div>
   );
 }
+
+/** On a known-safe list. Said beside the verdict, never instead of it. */
+export const CareNote = ({ care }: { care: Care[] }) => care.length ? (
+  <ul className="stack" style={{ gap: 8 }}>{care.map((c) => <li className="note" key={c.name}><Shield /><span><b>{c.name}{c.match && ` (${c.match})`}.</b> {c.means}. Check before blocking.</span></li>)}</ul>
+) : null;
 
 const CHOICES: Decision[] = ['Confirmed malicious', 'False positive'];
 /** What people decided. It never changes the sources' verdict. */

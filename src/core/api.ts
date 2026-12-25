@@ -34,12 +34,22 @@ export interface Row extends Ioc {
   answered: number;
   replies: SourceReply[];
   team: TeamVerdict | null;
+  care: Care[];
   savedIn: { id: string; name: string }[];
   /** The lookup is empty when it belongs to someone else. */
   seen: { lookup: string; at: number; verdict: Verdict; by: string }[];
 }
 export interface LookupView { id: string; at: number; tlp: Tlp | null; now: number; waiting: number; total: number; rows: Row[] }
 export interface HistoryRow { id: string; at: number; count: number; first: string; tally: Partial<Record<Verdict, number>>; hits: { value: string; verdict: Verdict }[] }
+
+/** A match on a known-safe list. It is a caution and never changes the verdict. */
+export interface Care { name: string; means: string; /** The part that matched, when it is not the whole value. */ match: string }
+/** `at` is when it was copied: null if not yet, 0 if it is built in. */
+export interface SafeList { id: string; name: string; means: string; on: boolean; at: number | null }
+export interface Watch { days: number; until: number; alert: 'verdict' | 'count'; next: number; note: string }
+export interface Alert extends Ioc { id: number; at: number; was: Verdict; now: Verdict; why: string; collection: string; name: string }
+export interface AlertSettings { host: string; quiet: boolean }
+export interface SafetyView { lists: SafeList[]; alerts: AlertSettings }
 
 /** What people decided. It sits beside the sources' verdict and never replaces it. */
 export type Decision = 'Confirmed malicious' | 'False positive';
@@ -66,11 +76,12 @@ export interface SavedItem extends Ioc {
   note: string;
   tags: string[];
   team: TeamVerdict | null;
+  care: Care[];
   /** Newest first. The last one is how it was when saved. */
   records: VerdictRecord[];
 }
 export type Access = 'owner' | 'edit' | 'view';
 export interface Share { person: string; name: string; edit: boolean }
-export interface CollectionView { access: Access; owner: string; everyone: { edit: boolean } | null; shares: Share[]; id: string; name: string; tlp: Tlp | null; at: number; now: number; checking: { lookup: string; waiting: number; total: number } | null; items: SavedItem[] }
-export interface CollectionRow { access: Access; owner: string; shared: string; id: string; name: string; tlp: Tlp | null; count: number; worst: Verdict | null; changed: number; last: number | null; hit: string }
+export interface CollectionView { access: Access; owner: string; everyone: { edit: boolean } | null; shares: Share[]; id: string; name: string; tlp: Tlp | null; at: number; now: number; checking: { lookup: string; waiting: number; total: number } | null; items: SavedItem[]; watch: Watch | null }
+export interface CollectionRow { access: Access; owner: string; shared: string; id: string; name: string; tlp: Tlp | null; count: number; worst: Verdict | null; changed: number; last: number | null; every: number; hit: string }
 export interface SaveResult { saved: number; updated: number; waiting: number }

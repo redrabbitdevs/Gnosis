@@ -73,7 +73,7 @@ test('a team verdict sits beside the sources, and its history is kept', () => {
   assert.equal((s.db.prepare('SELECT count(*) AS n FROM team_verdict').get() as any).n, 3);
 });
 
-const row = (x: Partial<ExportRow>): ExportRow => ({ id: '7b0f3b0e-2f3c-4f0e-9d7d-0a6a1f2b3c4d', type: 'Domain', value: 'a.example', verdict: 'Malicious', why: 'w', flagged: 1, answered: 2, evidence: [{ source: 'ThreatFox', summary: 'Botnet' }], team: null, note: '', tags: [], saved: 0, checked: 86400000, changed: false, ...x });
+const row = (x: Partial<ExportRow>): ExportRow => ({ id: '7b0f3b0e-2f3c-4f0e-9d7d-0a6a1f2b3c4d', type: 'Domain', value: 'a.example', verdict: 'Malicious', why: 'w', flagged: 1, answered: 2, evidence: [{ source: 'ThreatFox', summary: 'Botnet' }], team: null, care: [], note: '', tags: [], saved: 0, checked: 86400000, changed: false, ...x });
 const opt: Options = { title: 'T', tlp: 'TLP:AMBER+STRICT', evidence: true, notes: true, defang: true, now: 0 };
 test('text and CSV carry the label, defang, and never start a formula', () => {
   assert.equal(defang({ type: 'URL', value: 'https://a.example/x.y?z=1.2' }), 'hxxps://a[.]example/x.y?z=1.2');

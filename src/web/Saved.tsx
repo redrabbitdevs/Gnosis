@@ -1,9 +1,23 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import type { CollectionRow } from '../core/api.ts';
+import type { Alert, CollectionRow } from '../core/api.ts';
 import type { Tlp } from '../core/tlp.ts';
 import { call, date } from './data.ts';
 import { useMe } from './me.ts';
 import { Failed, LabelPicker, Pill, plural, Tag } from './ui.tsx';
+
+/** What automatic rechecks found since this person last looked. */
+function Alerts() {
+  const [list, setList] = useState<Alert[]>([]);
+  const [read, setRead] = useState(false);
+  useEffect(() => { call<Alert[]>('GET', 'alerts').then(setList, () => {}); }, []);
+  if (!list.length) return read ? <p role="status" className="soft">All read. The old and new verdicts stay in each collection.</p> : null;
+  return (
+    <section className="target stack" aria-label="Changes found">
+      <div className="between"><h2>{plural(list.length, 'change')} found by automatic rechecks</h2><button type="button" className="btn" onClick={() => call<Alert[]>('POST', 'alerts/read', { upto: list[0].id }).then((l) => { setList(l); setRead(true); }, () => {})}>Mark all as read</button></div>
+      <ul className="found">{list.map((a) => <li key={a.id}><span className="what"><a className="mono" href={'#/collection/' + a.collection}>{a.value}</a><span className="small soft">{a.why}</span><span className="small mute">{a.name}, {date(a.at)}</span></span><span className="row" style={{ gap: 8, padding: '8px 0' }}><Pill v={a.was} /><span className="small">to</span><Pill v={a.now} /></span></li>)}</ul>
+    </section>
+  );
+}
 
 export function Saved() {
   const [q, setQ] = useState('');
@@ -33,6 +47,7 @@ export function Saved() {
         <div className="row"><button className="btn cta">Create collection</button><button type="button" className="btn" onClick={() => setForm(false)}>Cancel</button></div>
       </form>}
       {error && <Failed text={error} />}
+      <Alerts />
       <label className="field" style={{ maxWidth: 520 }}>Search collections, indicators, tags and notes<input type="search" className="input" spellCheck={false} value={q} onChange={(e) => setQ(e.target.value)} /></label>
       <p role="status" className="soft">{!rows ? 'Loading' : rows.length ? plural(rows.length, 'collection') : q.trim() ? 'Nothing saved matches that. Try part of an indicator, a tag or a word from a note.' : canWrite ? 'Nothing saved yet. Look something up, then choose Save to collection.' : 'Nothing is shared with you yet.'}</p>
       {!!rows?.length && <div className="panel tpanel">
@@ -44,7 +59,7 @@ export function Saved() {
               <td role="cell" data-label="Indicators">{c.count}</td>
               <td role="cell" data-label="Most serious">{c.worst ? <Pill v={c.worst} /> : <span className="mute">None yet</span>}</td>
               <td role="cell" data-label="Since saving">{c.changed ? `${c.changed} changed` : <span className="mute">No change</span>}</td>
-              <td role="cell" data-label="Last checked">{c.last ? date(c.last) : <span className="mute">Never</span>}</td>
+              <td role="cell" data-label="Last checked">{c.last ? date(c.last) : <span className="mute">Never</span>}{c.every > 0 && <span className="tiny mute" style={{ display: 'block' }}>{c.every === 1 ? 'Every day' : 'Every week'}</span>}</td>
               <td role="cell" data-label="Sharing label"><Tag tlp={c.tlp} /></td>
               {on && <td role="cell" data-label="Shared with">{c.access === 'owner' ? c.shared || <span className="mute">Only you</span> : `You, by ${c.owner}`}</td>}
             </tr>
