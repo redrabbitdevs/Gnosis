@@ -22,3 +22,12 @@ jobs:
       - run: npm test
       - run: npm run build
       - run: npm run build:pages
+  container:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: docker compose up --build --detach
+      - run: curl --fail --silent --show-error --retry 15 --retry-delay 1 --retry-all-errors http://localhost:8080/api/config
+      - run: curl --fail --silent --show-error --output /dev/null http://localhost:8080/
+      - if: failure()
+        run: docker compose logs
