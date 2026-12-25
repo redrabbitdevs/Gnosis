@@ -29,17 +29,22 @@ CREATE INDEX IF NOT EXISTS record_item ON verdict_record (item, id);
 CREATE TABLE IF NOT EXISTS check_run (lookup TEXT PRIMARY KEY REFERENCES lookup(id) ON DELETE CASCADE, collection TEXT NOT NULL REFERENCES collection(id) ON DELETE CASCADE);
 CREATE INDEX IF NOT EXISTS check_for ON check_run (collection);
 CREATE TABLE IF NOT EXISTS team_verdict (id INTEGER PRIMARY KEY, type TEXT NOT NULL, value TEXT NOT NULL, verdict TEXT, why TEXT NOT NULL, at INTEGER NOT NULL, person TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS label_change (id INTEGER PRIMARY KEY, collection TEXT NOT NULL REFERENCES collection(id) ON DELETE CASCADE, at INTEGER NOT NULL, person TEXT NOT NULL, was TEXT, now TEXT);
 CREATE INDEX IF NOT EXISTS team_for ON team_verdict (value, type, id);
 `;
 
-export interface Task { person: string; lookup: string; pos: number; source: string; ioc: Ioc; fresh: boolean; asked: number }
+export interface Task { person: string; lookup: string; pos: number; source: string; ioc: Ioc; fresh: boolean; asked: number; /** Nobody else may learn that this was looked up. */ red: boolean }
 export interface StoredAnswer { id: number; at: number; owner: string; answer: Answer }
 
 type Snapshot = Omit<VerdictRecord, 'id' | 'at' | 'kind' | 'by' | 'replies'> & { replies: { source: string; id: number; at: number; answer: Answer }[] };
 /** An answer without its long parts, which are fetched only when someone opens them. */
-export function slim({ scanners, strong: _, raw: _raw, related: _r, ...rest }: Answer, more: { id: number; at: number; reused: boolean }): SentAnswer {
+export function slim({ scanners, strong: _, weak: _w, raw: _raw, related: _r, ...rest }: Answer, more: { id: number; at: number; reused: boolean }): SentAnswer {
   return { ...rest, ...more, hasScanners: !!scanners?.length };
 }
+/** Whether a lookup came with TLP:RED, checks a collection that has it now, or is where something in one came from. */
+const isRed = (l: string, type: string, value: string) => `(${l}.tlp IS 'TLP:RED'
+  OR EXISTS (SELECT 1 FROM check_run r JOIN collection c ON c.id = r.collection WHERE r.lookup = ${l}.id AND c.tlp = 'TLP:RED')
+  OR EXISTS (SELECT 1 FROM saved_item s JOIN collection c ON c.id = s.collection JOIN verdict_record v ON v.item = s.id WHERE s.value = ${value} AND s.type = ${type} AND c.tlp = 'TLP:RED' AND v.lookup = ${l}.id))`;
 const today = () => new Date().toISOString().slice(0, 10);
 
 /** The part of node:sqlite this uses, so that a browser can stand in for it. */
@@ -148,8 +153,8 @@ export class Records {
     return Number(this.db.prepare('UPDATE task SET answer = NULL, fresh = 1, reused = 0, asked = ? WHERE lookup = ? AND pos = ? AND (? IS NULL OR source = ?)').run(Date.now(), lookup, pos, source ?? null, source ?? null).changes);
   }
   waiting(lookup?: string): Task[] {
-    return (this.db.prepare(`SELECT l.person, t.lookup, t.pos, t.source, t.fresh, t.asked, i.type, i.value FROM task t JOIN item i USING (lookup, pos) JOIN lookup l ON l.id = t.lookup WHERE t.answer IS NULL AND (? IS NULL OR t.lookup = ?) ORDER BY l.at, t.pos`).all(lookup ?? null, lookup ?? null) as any[])
-      .map((r) => ({ person: r.person, lookup: r.lookup, pos: r.pos, source: r.source, fresh: !!r.fresh, asked: r.asked, ioc: { type: r.type, value: r.value } }));
+    return (this.db.prepare(`SELECT l.person, t.lookup, t.pos, t.source, t.fresh, t.asked, i.type, i.value, ${isRed('l', 'i.type', 'i.value')} AS red FROM task t JOIN item i USING (lookup, pos) JOIN lookup l ON l.id = t.lookup WHERE t.answer IS NULL AND (? IS NULL OR t.lookup = ?) ORDER BY l.at, t.pos`).all(lookup ?? null, lookup ?? null) as any[])
+      .map((r) => ({ person: r.person, lookup: r.lookup, pos: r.pos, source: r.source, fresh: !!r.fresh, asked: r.asked, red: !!r.red, ioc: { type: r.type, value: r.value } }));
   }
   isWaiting(t: Task): boolean {
     const r = this.db.prepare('SELECT answer, asked FROM task WHERE lookup = ? AND pos = ? AND source = ?').get(t.lookup, t.pos, t.source) as any;
@@ -195,9 +200,9 @@ export class Records {
   withText(who: string, q: string, limit = 200): string[] {
     return (this.db.prepare("SELECT DISTINCT l.id, l.at FROM lookup l JOIN item i ON i.lookup = l.id WHERE l.person = ? AND lower(i.value) LIKE ? ESCAPE '\\' ORDER BY l.at DESC LIMIT ?").all(who, '%' + q.toLowerCase().replace(/[\\%_]/g, '\\$&') + '%', limit) as any[]).map((r) => r.id);
   }
-  /** Lookups by the whole team, except someone else's that came with TLP:RED. */
+  /** Lookups by the whole team, except someone else's that has to do with TLP:RED. */
   earlier(ioc: Ioc, before: number, who: string, limit = 5): { lookup: string; pos: number; at: number; person: string }[] {
-    return this.db.prepare("SELECT i.lookup, i.pos, l.at, l.person FROM item i JOIN lookup l ON l.id = i.lookup WHERE i.type = ? AND i.value = ? AND l.at < ? AND (l.person = ? OR l.tlp IS NOT 'TLP:RED') ORDER BY l.at DESC LIMIT ?").all(ioc.type, ioc.value, before, who, limit) as any;
+    return this.db.prepare(`SELECT i.lookup, i.pos, l.at, l.person FROM item i JOIN lookup l ON l.id = i.lookup WHERE i.type = ? AND i.value = ? AND l.at < ? AND (l.person = ? OR NOT ${isRed('l', 'i.type', 'i.value')}) ORDER BY l.at DESC LIMIT ?`).all(ioc.type, ioc.value, before, who, limit) as any;
   }
   replies(lookup: string, pos: number): { source: string; answer: Answer | null }[] {
     return (this.db.prepare('SELECT t.source, a.body FROM task t LEFT JOIN answer a ON a.id = t.answer WHERE t.lookup = ? AND t.pos = ?').all(lookup, pos) as any[]).map((r) => ({ source: r.source, answer: r.body ? JSON.parse(r.body) : null }));
@@ -239,10 +244,21 @@ export class Records {
     this.db.prepare('DELETE FROM share WHERE person = ?').run(from);
     this.db.prepare("DELETE FROM source_key WHERE owner = ? AND owner <> 'shared'").run(from);
   }
-  editCollection(id: string, name: string, tlp: Tlp | null) {
+  labelOf(id: string): Tlp | null { return (this.db.prepare('SELECT tlp FROM collection WHERE id = ?').get(id) as any)?.tlp ?? null; }
+  /** Every change is kept, with who made it. */
+  private setLabel(who: string, id: string, now: Tlp | null) {
+    const was = this.labelOf(id);
+    if (was === now) return;
     // TLP:RED is for named people only
-    if (tlp === 'TLP:RED') this.share(id, '*', null);
-    this.db.prepare('UPDATE collection SET name = ?, tlp = ? WHERE id = ?').run(name, tlp, id);
+    if (now === 'TLP:RED') this.share(id, '*', null);
+    this.db.prepare('UPDATE collection SET tlp = ? WHERE id = ?').run(now, id);
+    this.db.prepare('INSERT INTO label_change (collection, at, person, was, now) VALUES (?, ?, ?, ?, ?)').run(id, Date.now(), who, was, now);
+  }
+  editCollection(who: string, id: string, name: string, tlp: Tlp | null) {
+    this.tx(() => {
+      this.db.prepare('UPDATE collection SET name = ? WHERE id = ?').run(name, id);
+      this.setLabel(who, id, tlp);
+    });
   }
   dropCollection(id: string) { this.db.prepare('DELETE FROM collection WHERE id = ?').run(id); }
   editItem(id: string, note: string, tags: string[]) {
@@ -282,18 +298,14 @@ export class Records {
         out[old ? 'updated' : 'saved']++;
       }
       // a collection is never labelled more loosely than what is in it
-      const { tlp } = this.db.prepare('SELECT tlp FROM collection WHERE id = ?').get(collection) as { tlp: Tlp | null };
-      if (out.saved + out.updated && raises(from.tlp, tlp)) {
-        this.db.prepare('UPDATE collection SET tlp = ? WHERE id = ?').run(from.tlp, collection);
-        if (from.tlp === 'TLP:RED') this.share(collection, '*', null);
-      }
+      if (out.saved + out.updated && raises(from.tlp, this.labelOf(collection))) this.setLabel(who, collection, from.tlp);
     });
     return out;
   }
   /** Asks every source again about everything in a collection. */
   check(who: string, collection: string, sourcesFor: (type: IocType) => string[], auto = false): string {
     const items = this.db.prepare('SELECT type, value FROM saved_item WHERE collection = ? ORDER BY at, rowid').all(collection) as unknown as Ioc[];
-    return this.create(who, items, sourcesFor, { check: collection, auto });
+    return this.create(who, items, sourcesFor, { check: collection, auto, tlp: this.labelOf(collection) });
   }
   checkOf(lookup: string): string | null {
     return (this.db.prepare('SELECT collection FROM check_run WHERE lookup = ?').get(lookup) as any)?.collection ?? null;
@@ -337,7 +349,8 @@ export class Records {
     const items = (this.db.prepare('SELECT id, type, value, note, tags, at FROM saved_item WHERE collection = ? ORDER BY at, rowid').all(id) as any[])
       .map((i): SavedItem => ({ ...i, tags: JSON.parse(i.tags), team: this.team(i), care: this.care(i), records: this.records(i.id) }));
     const run = this.db.prepare('SELECT t.lookup, count(*) AS total, sum(t.answer IS NULL) AS waiting FROM check_run c JOIN task t ON t.lookup = c.lookup WHERE c.collection = ? GROUP BY t.lookup HAVING waiting > 0 LIMIT 1').get(id) as any;
-    return { ...c, access, owner: this.name(person), everyone: all ? { edit: !!all.edit } : null, shares: shares.filter((x) => x !== all).map((x) => ({ person: x.person, name: this.name(x.person), edit: !!x.edit })), now: Date.now(), checking: run ? { ...run } : null, items };
+    return { ...c, access, owner: this.name(person), everyone: all ? { edit: !!all.edit } : null, shares: shares.filter((x) => x !== all).map((x) => ({ person: x.person, name: this.name(x.person), edit: !!x.edit })), now: Date.now(), checking: run ? { ...run } : null, items,
+      labels: (this.db.prepare('SELECT at, person, was, now FROM label_change WHERE collection = ? ORDER BY id DESC LIMIT 20').all(id) as any[]).map((l) => ({ at: l.at, by: this.name(l.person), was: l.was, now: l.now })) };
   }
   collections(q: string, who: string): Omit<CollectionRow, 'every'>[] {
     const all = this.db.prepare('SELECT id, name, tlp, person FROM collection ORDER BY at DESC, rowid DESC').all() as any[];

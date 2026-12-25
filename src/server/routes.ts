@@ -1,6 +1,6 @@
 import { holdEntry, parse, refang, shape, type Choices } from '../core/detect.ts';
 import { blocked, isKeyId, judge, KEYS, sourceById, SOURCES } from '../core/sources/index.ts';
-import { isTlp } from '../core/tlp.ts';
+import { isTlp, loosens } from '../core/tlp.ts';
 import { covers, heldBy, hostOf } from '../core/net.ts';
 import { ROLES, type Config, type HistoryRow, type Link, type LinksView, type LookupView, type Me, type Role, type Row } from '../core/api.ts';
 import type { Answer, Ioc, IocType, KeyId, Verdict } from '../core/types.ts';
@@ -38,7 +38,7 @@ function linksOf(store: Store, id: string, pos: number, who: string): LinksView 
   const item = l?.person === who ? l.items.find((i) => i.pos === pos) : null;
   if (!item) return null;
   const hold = store.hold().map((h) => h.value);
-  return { ...item.ioc, links: links(item.ioc, item.replies.map((r) => ({ source: r.source, answer: r.stored?.answer ?? null }))).map((x) => {
+  return { ...item.ioc, tlp: l!.tlp, links: links(item.ioc, item.replies.map((r) => ({ source: r.source, answer: r.stored?.answer ?? null }))).map((x) => {
     const e = store.earlier(x, Date.now() + 1, who, 1)[0];
     return { ...x, verdict: e ? judge(store.replies(e.lookup, e.pos)).verdict : null, held: !!heldBy(hold, x.value) };
   }) };
@@ -266,13 +266,23 @@ export function routes(store: Store, runner: Runner, safe: Safe, watcher: Watche
       const b = await body();
       const way = b.way === 'edit' || b.way === 'view' ? b.way : b.way === null ? null : refuse('Choose view or edit.');
       const who = b.person === '*' ? null : typeof b.person === 'string' && b.person !== me.id ? people.get(b.person) ?? fail('That person is no longer in the team.') : fail();
-      if (!who && way && c.tlp === 'TLP:RED') refuse('TLP:RED is for named people only. Share it with each person instead.');
+      if (!who && way && store.labelOf(id) === 'TLP:RED') refuse('TLP:RED is for named people only. Share it with each person instead.');
       store.share(id, who?.id ?? '*', way);
-      people.log(me.id, way ? `Shared ${c.name} with ${who?.name ?? 'everyone'}, ${way === 'edit' ? 'can edit' : 'view only'}` : `Stopped sharing ${c.name} with ${who?.name ?? 'everyone'}`);
+      const known = store.labelOf(id) === 'TLP:RED' ? 'a restricted collection' : c.name;
+      people.log(me.id, way ? `Shared ${known} with ${who?.name ?? 'everyone'}, ${way === 'edit' ? 'can edit' : 'view only'}` : `Stopped sharing ${known} with ${who?.name ?? 'everyone'}`);
       return now();
     }
     if (!act) {
-      if (m === 'PUT') { const b = await body(); store.editCollection(id, named(b.name), label(b.tlp)); return now(); }
+      if (m === 'PUT') { 
+        const b = await body();
+        // read again, because it may have changed while the request came in
+        const was = store.labelOf(id);
+        const tlp = b.tlp === undefined ? was : label(b.tlp);
+        if (c.access !== 'owner' && loosens(was, tlp)) throw new Bad(403, 'Only its owner can loosen the sharing label.');
+        store.editCollection(me.id, id, named(b.name), tlp);
+        if (was !== tlp) people.log(me.id, `Changed the sharing label of ${[was, tlp].includes('TLP:RED') ? 'a restricted collection' : words(b.name, 100)} from ${was ?? 'none'} to ${tlp ?? 'none'}`);
+        return now();
+      }
       if (m === 'DELETE') { if (c.access !== 'owner') throw new Bad(403, 'Only its owner can delete this collection.'); store.dropCollection(id); return {}; }
       return m === 'GET' ? now() : fail();
     }

@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import type { Verdict } from '../core/types.ts';
-import { isTlp, TLP, type Tlp } from '../core/tlp.ts';
+import { isTlp, loosens, TLP, type Tlp } from '../core/tlp.ts';
 import { SERIOUS } from '../core/verdict.ts';
 
 // one shape per verdict, so it never depends on color alone
@@ -39,10 +39,11 @@ export const plural = (n: number, one: string, many = one + 's') => `${n.toLocal
 export const Failed = ({ text }: { text: string }) => <p role="alert" className="error">{text}</p>;
 
 export const Tag = ({ tlp }: { tlp: Tlp | null }) => tlp ? <span className={'tlp ' + tlp.slice(4, 7).toLowerCase()}>{tlp}</span> : <span className="mute">No label</span>;
-export const LabelPicker = ({ value, onPick }: { value: Tlp | null; onPick: (t: Tlp | null) => void }) => (
+/** With a floor, only that label and stricter ones can be picked. */
+export const LabelPicker = ({ value, onPick, floor }: { value: Tlp | null; onPick: (t: Tlp | null) => void; floor?: Tlp | null }) => (
   <div className="stack" style={{ gap: 4, maxWidth: 420 }}>
     <label className="field">Sharing label (Traffic Light Protocol)
-      <select className="input" value={value ?? ''} onChange={(e) => onPick(isTlp(e.target.value) ? e.target.value : null)}><option value="">No label</option>{Object.keys(TLP).map((t) => <option key={t}>{t}</option>)}</select>
+      <select className="input" value={value ?? ''} onChange={(e) => onPick(isTlp(e.target.value) ? e.target.value : null)}>{!floor && <option value="">No label</option>}{(Object.keys(TLP) as Tlp[]).filter((t) => floor === undefined || !loosens(floor, t)).map((t) => <option key={t}>{t}</option>)}</select>
     </label>
     <p role="status" className="small soft">{value ? TLP[value].means : 'Add one if the information came with a label, or should not travel freely.'}</p>
   </div>

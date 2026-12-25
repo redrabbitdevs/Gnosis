@@ -23,6 +23,9 @@ test('every key has a source, and every source without a key has a pace', () => 
 test('sources that judge', async () => {
   const cases: [string, IocType, string, unknown, string, string, string][] = [
     ['opentip', 'SHA-256', H, { Zone: 'Red', FileGeneralInfo: { Type: 'PE32' }, DetectionsInfo: [{ DetectionName: 'Trojan.X' }] }, 'Flagged', 'Dangerous', 'request=' + H],
+    ['opentip', 'Domain', 'a.example', { Zone: 'Orange' }, 'Flagged', 'Not trusted', ''],
+    ['opentip', 'SHA-256', H, { Zone: 'Yellow' }, 'Flagged', 'Adware or similar', ''],
+    ['opentip', 'Domain', 'a.example', { Zone: 'Purple' }, 'No answer', 'Sent a rating Gnosis does not know: Purple', ''],
     ['opentip', 'Domain', 'a.example', { Zone: 'Grey' }, 'No record', 'Not enough data', 'search/domain'],
     ['opentip', 'IPv4', '203.0.113.4', { Zone: 'Green' }, 'Not flagged', 'No threat found', 'search/ip'],
     ['metadefender', 'MD5', 'b'.repeat(32), { scan_results: { total_detected_avs: 9, total_avs: 21, scan_details: { Avira: { threat_found: 'TR/X', scan_result_i: 1 } } } }, 'Flagged', '9 of 21 scanners', '/v4/hash/'],

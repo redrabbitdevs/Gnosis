@@ -5,15 +5,21 @@ const NONE: Answer = { status: 'No record', summary: 'Nothing reported' };
 const enc = encodeURIComponent;
 const HASHES = ['MD5', 'SHA-1', 'SHA-256'] as const;
 
+/** A rating that is not in the documentation. Guessing could hide a threat, so it counts as no answer. */
+const odd = (rating: string, raw: unknown): Answer => ({ status: 'No answer', summary: `Sent a rating Gnosis does not know: ${rating.slice(0, 30)}`, raw });
+const ZONES: Record<string, Pick<Answer, 'status' | 'summary' | 'weak'>> = {
+  Red: { status: 'Flagged', summary: 'Dangerous' }, Orange: { status: 'Flagged', summary: 'Not trusted' },
+  Yellow: { status: 'Flagged', weak: true, summary: 'Adware or similar' }, Green: { status: 'Not flagged', summary: 'No threat found' },
+};
 /** A zone colour is Kaspersky's own verdict. Grey means it has too little to go on. */
 export function readKaspersky(ioc: Ioc, b: any): Answer {
   const zone = String(b?.Zone ?? '');
   if (!zone || zone === 'Grey') return { ...NONE, summary: zone ? 'Not enough data' : NONE.summary, raw: b };
+  if (!Object.hasOwn(ZONES, zone)) return odd(zone, b);
   const g = b.FileGeneralInfo ?? b.IpGeneralInfo ?? b.DomainGeneralInfo ?? b.UrlGeneralInfo ?? {};
   const w = b.DomainWhoIsInfo ?? b.UrlDomainWhoIs ?? {};
   return {
-    status: zone === 'Red' ? 'Flagged' : 'Not flagged',
-    summary: ({ Red: 'Dangerous', Orange: 'Not trusted', Yellow: 'Adware or similar', Green: 'No threat found' } as Record<string, string>)[zone] ?? zone,
+    ...ZONES[zone],
     facts: facts(['Detected as', list((b.DetectionsInfo ?? []).map((d: any) => d.DetectionName))], ['Categories', list((g.CategoriesWithZone ?? []).map((c: any) => c.Name ?? c))], ['File type', g.Type], ['Signed by', g.Signer], ['First seen', day(g.FirstSeen)], ['Seen', g.HitsCount && count(Number(g.HitsCount), 'time')], ['Country', g.CountryCode], ['Registered', day(w.Created)], ['Registrar', w.RegistrarName ?? w.Registrar]),
     link: 'https://opentip.kaspersky.com/' + enc(ioc.value) + '/results', raw: b,
   };
@@ -55,8 +61,9 @@ export function readPulsedive(_: Ioc, b: any): Answer {
   const risk = String(b?.risk ?? '');
   if (!risk || b.error) return { ...NONE, raw: b };
   if (/^(unknown|retired)$/.test(risk)) return { ...NONE, summary: risk === 'retired' ? 'Retired, no longer judged' : 'Known, but not judged', raw: b };
+  if (!/^(none|low|medium|high|critical)$/.test(risk)) return odd(risk, b);
   return {
-    status: /^(high|critical)$/.test(risk) ? 'Flagged' : 'Not flagged', summary: risk === 'none' ? 'No risk found' : risk[0].toUpperCase() + risk.slice(1) + ' risk',
+    status: /^(medium|high|critical)$/.test(risk) ? 'Flagged' : 'Not flagged', weak: risk === 'medium' || undefined, summary: risk === 'none' ? 'No risk found' : risk[0].toUpperCase() + risk.slice(1) + ' risk',
     facts: facts(['Threats', list((b.threats ?? []).map((t: any) => t.name))], ['Reasons', list((b.riskfactors ?? []).map((r: any) => r.description))], ['Last seen', day(b.stamp_seen)]),
     link: Number.isInteger(+b.iid) ? 'https://pulsedive.com/indicator/?iid=' + Number(b.iid) : undefined, raw: b,
   };
@@ -90,6 +97,7 @@ export function readCrowdSec(ioc: Ioc, b: any): Answer {
   const r = String(b?.reputation ?? '');
   const link = 'https://app.crowdsec.net/cti/' + enc(ioc.value);
   if (!r || r === 'unknown') return { ...NONE, link, raw: b };
+  if (!/^(malicious|suspicious|safe|known)$/.test(r)) return odd(r, b);
   return {
     status: r === 'malicious' || r === 'suspicious' ? 'Flagged' : 'Not flagged',
     summary: ({ malicious: 'Malicious', suspicious: 'Suspicious', safe: 'Safe', known: 'Reported, not judged' } as Record<string, string>)[r] ?? r,

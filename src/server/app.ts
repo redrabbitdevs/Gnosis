@@ -6,7 +6,8 @@ import { ROLES, type Me, type Role, type SessionView, type TeamView } from '../c
 import type { KeyId } from '../core/types.ts';
 import { ALONE, Bad, refuse, routes, words } from './routes.ts';
 import type { Store } from './store.ts';
-import { passwordProblem, People } from './people.ts';
+import { Busy, passwordProblem, People } from './people.ts';
+import { clientOf, Tries } from './limit.ts';
 import { issuerProblem, Oidc, SsoError, type Flow } from './oidc.ts';
 import type { Runner } from './runner.ts';
 import { Safe } from './safe.ts';
@@ -35,7 +36,7 @@ async function readBody(req: IncomingMessage): Promise<any> {
 }
 const email = (v: unknown) => { const e = words(v, 200).toLowerCase(); return /^[^\s@]+@[^\s@]+$/.test(e) ? e : refuse('Enter an email address, such as sam@example.com.'); };
 const strong = (v: unknown, p: { name: string; email: string }): string => { const why = passwordProblem(v, p); return why ? refuse(why) : v as string; };
-export function createApp(store: Store, runner: Runner, opts: { web?: string; hosts?: string[]; url?: string; people?: People; safe?: Safe; watcher?: Watcher; http?: typeof fetch } = {}) {
+export function createApp(store: Store, runner: Runner, opts: { web?: string; hosts?: string[]; url?: string; people?: People; safe?: Safe; watcher?: Watcher; http?: typeof fetch; /** Trusted web servers in front of this one. */ proxies?: number } = {}) {
   const home = opts.url ? new URL(opts.url) : null;
   const hosts = new Set(['localhost', '127.0.0.1', '[::1]', ...(home ? [home.hostname] : []), ...(opts.hosts ?? [])]);
   const https = home?.protocol === 'https:';
@@ -53,13 +54,30 @@ export function createApp(store: Store, runner: Runner, opts: { web?: string; ho
   const signIn = (res: ServerResponse, me: Me) => { res.appendHeader('Set-Cookie', cookie(COOKIE, people.open(me.id), 30 * 86400)); };
   const provider = () => { const s = people.settings(); return s.issuer && s.clientId ? { issuer: s.issuer, clientId: s.clientId, secret: people.secret() } : null; };
 
-  // five wrong passwords for one address, then a wait
-  const wrong = new Map<string, { n: number; until: number }>();
-  function slowDown(key: string) {
-    const now = Date.now();
-    for (const [k, w] of wrong) if (w.until < now) wrong.delete(k);
-    if ((wrong.get(key)?.n ?? 0) >= 5) throw new Bad(429, 'Too many tries. Wait 15 minutes, then try again.');
-    wrong.set(key, { n: (wrong.get(key)?.n ?? 0) + 1, until: now + 15 * 60_000 });
+  // wrong passwords: five for one account and thirty from one address, then a wait. The rest keeps a flood from using up the memory
+  const wrong = new Tries(5, 15 * 60_000);
+  const from = new Tries(30, 15 * 60_000);
+  const all = new Tries(120, 60_000);
+  const atOnce = new Map<string, number>();
+  /** Runs something that hashes a password, and says so when there is too much of it. */
+  async function hashing<T>(req: IncomingMessage, fn: () => Promise<T>): Promise<T> {
+    const ip = clientOf(req, opts.proxies ?? 0);
+    const n = atOnce.get(ip) ?? 0;
+    if (n >= 4 || !all.take('')) throw new Busy();
+    atOnce.set(ip, n + 1);
+    try { return await fn(); } finally { const left = atOnce.get(ip)! - 1; if (left) atOnce.set(ip, left); else atOnce.delete(ip); }
+  }
+  /** Checks a password. `key` is the account it is for. */
+  async function check(req: IncomingMessage, key: string, mail: string, password: string): Promise<Me | null> {
+    const ip = clientOf(req, opts.proxies ?? 0);
+    const wait = () => { throw new Bad(429, 'Too many tries. Wait 15 minutes, then try again.'); };
+    if (!from.take(ip)) wait();
+    if (!wrong.take(key)) { from.undo(ip); wait(); }
+    try {
+      const found = await hashing(req, () => people.check(mail, password));
+      if (found) { from.undo(ip); wrong.clear(key); }
+      return found;
+    } catch (e) { from.undo(ip); wrong.undo(key); throw e; }
   }
 
   /** The only part that answers before someone has signed in. */
@@ -72,18 +90,16 @@ export function createApp(store: Store, runner: Runner, opts: { web?: string; ho
     if (act === 'first') {
       if (people.on()) throw new Bad(409, 'The first account already exists. Sign in instead.');
       const p = { name: words(b.name, 100) || refuse('Enter your name.'), email: email(b.email) };
-      const made = await people.first(p.name, p.email, strong(b.password, p)) ?? refuse('The first account already exists. Sign in instead.');
+      const made = await hashing(req, () => people.first(p.name, p.email, strong(b.password, p))) ?? refuse('The first account already exists. Sign in instead.');
       signIn(res, made);
       return {};
     }
     if (act === 'in') {
       if (typeof b.email !== 'string' || typeof b.password !== 'string' || !b.email.trim() || !b.password || b.password.length > 256) refuse('Enter your email and password.');
       const mail = b.email.trim().toLowerCase().slice(0, 200);
-      slowDown(mail);
-      const found = await people.check(mail, b.password);
+      const found = await check(req, mail, mail, b.password);
       if (!found) throw new Bad(400, 'That email and password do not match an account.');
       if (set.only && people.emergency() !== found.id) throw new Bad(400, 'Passwords are turned off. Use company sign-in.');
-      wrong.delete(mail);
       signIn(res, found);
       return {};
     }
@@ -99,7 +115,7 @@ export function createApp(store: Store, runner: Runner, opts: { web?: string; ho
       if (!invite) return fail('This link has been used or is more than 7 days old. Ask an admin for a new one.');
       if (set.only) refuse('Passwords are turned off. Use company sign-in.');
       const name = words(b.name, 100) || (invite.person ? '' : refuse('Enter your name.'));
-      const joined = await people.join(b.token, name, { password: strong(b.password, { name, email: invite.email }) });
+      const joined = await hashing(req, () => people.join(b.token, name, { password: strong(b.password, { name, email: invite.email }) }));
       if (!joined) return fail('This link has already been used.');
       signIn(res, joined);
       return {};
@@ -212,12 +228,8 @@ export function createApp(store: Store, runner: Runner, opts: { web?: string; ho
     if (act === 'name') { people.rename(me.id, words(b.name, 100) || refuse('Enter your name.')); return {}; }
     if (act === 'password') {
       if (people.settings().only && people.emergency() !== me.id) refuse('Passwords are turned off. Use company sign-in.');
-      if (me.password) {
-        slowDown('change ' + me.id);
-        if (typeof b.old !== 'string' || !await people.check(me.email, b.old.slice(0, 256))) refuse('Your current password is not right.');
-        wrong.delete('change ' + me.id);
-      }
-      await people.setPassword(me.id, strong(b.password, me));
+      if (me.password && (typeof b.old !== 'string' || !await check(req, 'change ' + me.id, me.email, b.old.slice(0, 256)))) refuse('Your current password is not right.');
+      await hashing(req, () => people.setPassword(me.id, strong(b.password, me)));
       people.closeAll(me.id, read(req, COOKIE));
       people.log(me.id, 'Changed their password');
       return {};
@@ -254,7 +266,9 @@ export function createApp(store: Store, runner: Runner, opts: { web?: string; ho
     else createReadStream(path).on('error', () => res.destroy()).pipe(res);
   }
 
+  let warned = !!opts.proxies;
   const server = createServer(async (req, res) => {
+    if (!warned && req.headers['x-forwarded-for']) { warned = true; console.warn('Gnosis seems to be behind another web server. Set GNOSIS_PROXIES, or wrong passwords from one person can lock everyone out for a while.'); }
     const send = (status: number, body: unknown) => { if (!res.headersSent) res.writeHead(status, { ...SAFE, 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }); res.end(JSON.stringify(body)); };
     try {
       // other websites must not be able to reach this through the browser
@@ -268,6 +282,7 @@ export function createApp(store: Store, runner: Runner, opts: { web?: string; ho
       if (site && site !== 'same-origin' && site !== 'none') throw new Bad(403, 'Requests from other sites are not allowed.');
       send(200, await api(req, res, url));
     } catch (e) {
+      if (e instanceof Busy) { res.setHeader('Retry-After', '5'); return send(503, { error: 'Too many people are signing in right now. Wait a few seconds, then try again.' }); }
       if (e instanceof Bad) return send(e.status, { error: e.message });
       if (e instanceof URIError || e instanceof TypeError && (e as any).code === 'ERR_INVALID_URL') return send(400, { error: 'Bad address' });
       console.error(e);

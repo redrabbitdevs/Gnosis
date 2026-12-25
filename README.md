@@ -72,7 +72,7 @@ Gnosis only looks things up. It never submits a file or URL for scanning.
 | --- | --- |
 | Malicious | An exact abuse.ch listing, an OSV or GitHub entry for a malicious or taken-over package, 20 or more VirusTotal scanners, or two unrelated sources that flag it |
 | Exploited | A CVE listed in CISA KEV or VulnCheck KEV |
-| Suspicious | One source flags it: 5 or more VirusTotal scanners, 50% AbuseIPDB confidence, a host with malware links on URLhaus, 3 MetaDefender scanners or 2 of its lists, a Triage score of 8, or another source's own bad rating |
+| Suspicious | One source flags it: 5 or more VirusTotal scanners, 50% AbuseIPDB confidence, a host with malware links on URLhaus, 3 MetaDefender scanners or 2 of its lists, a Triage score of 8, or another source's own bad rating. Lesser problems, such as adware, only ever count here |
 | No detections | At least one source knows it and none flag it |
 | Unknown | No source that answered has a record |
 | No verdict | No source judges this type, or none answered |
@@ -97,7 +97,7 @@ Saving keeps a full copy of each verdict: the reason, the rule, every source's a
 
 Gnosis starts without sign-in, for one person on one computer. To share it:
 
-1. Put it behind a web server that adds https, pass the `Host` header through unchanged, and set `GNOSIS_URL`.
+1. Put it behind a web server that adds https, pass the `Host` header through unchanged, and set `GNOSIS_URL` and `GNOSIS_PROXIES`.
 2. Open **Team** and create the first account. Everything saved so far becomes yours. Do this before others can reach the address, because whoever creates it is the admin.
 3. Invite people. Each link works once, for 7 days.
 
@@ -116,6 +116,7 @@ If the last admin is locked out, stop Gnosis and run `node src/server/reset.ts a
 | `GNOSIS_DATA` | `./data` | Where the database and encryption key are kept |
 | `GNOSIS_SECRET` | made on first start | 32 bytes in base64 that encrypt your API keys. Set it to keep the key apart from the database |
 | `GNOSIS_URL` | | The address people open, such as `https://gnosis.example.com`. Needed behind https |
+| `GNOSIS_PROXIES` | `0` | How many web servers stand in front of Gnosis. It then takes people's addresses from `X-Forwarded-For`, to limit wrong passwords per address |
 | `GNOSIS_HOSTS` | | Extra host names to accept, separated by commas |
 
 To back up, stop Gnosis and copy the whole data folder. Without `secret.key`, saved API keys cannot be read.
@@ -141,7 +142,7 @@ npx wrangler deploy --config helper/wrangler.jsonc
 openssl rand -hex 24
 ```
 
-4. Store it in the helper. To let in several groups, enter several codes separated by spaces, so you can remove one later:
+4. Store it in the helper. To let in several groups, enter several codes separated by spaces, so you can remove one later. Each code can ask shared keys 500 questions a day. Write `code:2000` to give one a different number:
 
 ```bash
 npx wrangler secret put INVITE --config helper/wrangler.jsonc

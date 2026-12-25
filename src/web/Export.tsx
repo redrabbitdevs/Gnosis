@@ -82,7 +82,8 @@ export function Export({ from, id }: { from: 'collection' | 'lookup'; id: string
             {from === 'collection' && <label className="tick"><input type="checkbox" checked={notes} onChange={() => setNotes(!notes)} /><span>{stix ? 'Tags' : 'Notes and tags'}<small>{stix ? 'Notes are left out, so nothing private is shared' : 'Check them for anything private before sharing'}</small></span></label>}
             {!stix && <label className="tick"><input type="checkbox" checked={defang} onChange={() => setDefang(!defang)} /><span>Defang<small>Writes hxxp and [.] so nothing is clickable</small></span></label>}
           </fieldset>
-          <LabelPicker value={tlp} onPick={(t) => { setTlp(t); setOk(false); }} />
+          <LabelPicker value={tlp} floor={data.tlp} onPick={(t) => { setTlp(t); setOk(false); }} />
+          {data.tlp && <p className="small soft">An export can be stricter than {data.tlp}, but not looser.</p>}
         </section>
         <section className="panel stack" aria-label="Preview" style={{ flex: '2 1 480px' }}>
           <div className="between"><div><h2>Preview</h2><p className="small mute" style={{ overflowWrap: 'anywhere' }}>{file}</p></div><div className="row"><button type="button" className="btn" disabled={!ready} onClick={copy}>Copy</button><button type="button" className="btn cta" disabled={!ready} onClick={download}>Download</button></div></div>

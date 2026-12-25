@@ -51,6 +51,7 @@ async function start() {
     const ask = async (source: Source, ioc: Ioc, key: string): Promise<Answer> => {
       // CISA's list is a public file that any site may read
       if (source.id === 'kev') return source.ask(ioc, '', (u, i) => fetch(u, i));
+      await turn(Number(get('pace')) || 60);
       const r = await reach(get('helper'), get('invite'), { method: 'POST', body: JSON.stringify({ source: source.id, ...ioc }), headers: { 'Content-Type': 'application/json', ...(key && key !== SHARED ? { 'X-Source-Key': key } : {}) } }, 'ask');
       if (r.answer) return r.answer;
       throw new SourceError(r.fail ?? 'down', r.why ?? 'The helper sent something unreadable');
@@ -63,6 +64,16 @@ async function start() {
   };
   made = build();
 
+  // stays under the helper's limit instead of running into it
+  const sent: number[] = [];
+  async function turn(perMinute: number) {
+    for (;;) {
+      const now = Date.now();
+      while (sent.length && sent[0] <= now - 60_000) sent.shift();
+      if (sent.length < perMinute) { sent.push(now); return; }
+      await new Promise((ok) => setTimeout(ok, sent[0] + 60_100 - now));
+    }
+  }
   async function reach(helper: string, invite: string, more: RequestInit = {}, path = ''): Promise<any> {
     if (!helper) throw new SourceError('down', 'No helper is connected');
     let r: Response;
@@ -76,6 +87,7 @@ async function start() {
   async function sync(helper = made.get('helper'), invite = made.get('invite')) {
     const b = await reach(helper, invite);
     if (b.gnosis !== 1 || !Array.isArray(b.keys)) throw new SourceError('down', 'That address is not a Gnosis helper');
+    made.put('pace', String(Number(b.perMinute) || 60));
     const has = new Set(made.store.slots().filter((s) => s.owner === 'shared').map((s) => s.id));
     for (const id of Object.keys(KEYS) as KeyId[]) {
       if (b.keys.includes(id) && !has.has(id)) made.store.setKey(id, 'shared', SHARED, KEYS[id].perDay);
