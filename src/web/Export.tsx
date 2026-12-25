@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { CaseFile, CollectionView, LookupView } from '../core/api.ts';
 import { build, isBad, stixRows, type ExportRow, type Format } from '../core/export.ts';
+import { flags, rowsOf } from '../core/rows.ts';
 import type { Tlp } from '../core/tlp.ts';
-import { sourceName } from './answers.tsx';
 import { call } from './data.ts';
 import { Failed, LabelPicker, plural } from './ui.tsx';
 
@@ -18,15 +18,7 @@ const FORMATS: [Format, string, string, string][] = [
 const prose = (f: Format) => f === 'text' || f === 'ticket' || f === 'summary';
 interface Loaded { title: string; tlp: Tlp | null; rows: ExportRow[]; waiting: number; file?: CaseFile | null }
 
-const flags = (replies: { source: string; answer: { status: string; summary: string } | null }[]) =>
-  replies.filter((r) => r.answer?.status === 'Flagged').map((r) => ({ source: sourceName(r.source), summary: r.answer!.summary }));
-function fromCollection(c: CollectionView): Loaded {
-  return { file: c.file, title: c.name, tlp: c.tlp, waiting: 0, rows: c.items.map((i) => {
-    const { verdict, why, flagged, answered, replies, at } = i.records[0];
-    const was = i.records.at(-1)!;
-    return { id: i.id, type: i.type, value: i.value, verdict, why, flagged, answered, evidence: flags(replies), team: i.team, care: i.care.map((c) => c.name), note: i.note, tags: i.tags, saved: i.at, checked: at, changed: was.verdict !== verdict || was.flagged !== flagged };
-  }) };
-}
+const fromCollection = (c: CollectionView): Loaded => ({ file: c.file, title: c.name, tlp: c.tlp, waiting: 0, rows: rowsOf(c.items) });
 function fromLookup(l: LookupView): Loaded {
   const done = l.rows.filter((r) => r.replies.every((x) => x.answer));
   return { title: 'Lookup', tlp: l.tlp, waiting: l.rows.length - done.length, rows: done.map((r) => ({

@@ -43,7 +43,7 @@ export function Saved() {
     <>
       <div className="head">
         <div><h1>Saved collections</h1><p className="lead">Answers are kept as they were on the day you saved them.</p></div>
-        {canWrite && <button type="button" className="btn cta" aria-expanded={form} onClick={() => setForm(!form)}>New collection</button>}
+        {canWrite && <div className="row"><a className="btn" href="#/import">Import STIX</a><button type="button" className="btn cta" aria-expanded={form} onClick={() => setForm(!form)}>New collection</button></div>}
       </div>
       {form && <form className="target stack" aria-label="New collection" onSubmit={create}>
         <label className="field" style={{ maxWidth: 420 }}>Name<input name="name" required maxLength={100} className="input" autoComplete="off" autoFocus /></label>

@@ -324,9 +324,39 @@ export class Records {
     });
     return out;
   }
+  known(collection: string): Set<string> {
+    return new Set((this.db.prepare('SELECT type, value FROM saved_item WHERE collection = ?').all(collection) as any[]).map((i) => i.type + ' ' + i.value));
+  }
+  /** Saves what another tool or file listed. It is kept as that tool's word, without a verdict, and what is already there stays as it is. */
+  receive(who: string, collection: string, from: string, items: (Ioc & { about: string })[], tlp: Tlp | null): number {
+    let added = 0;
+    this.tx(() => {
+      const has = this.known(collection);
+      const now = Date.now();
+      for (const i of items) {
+        if (has.has(i.type + ' ' + i.value)) continue;
+        has.add(i.type + ' ' + i.value);
+        const id = crypto.randomUUID();
+        this.db.prepare('INSERT INTO saved_item (id, collection, type, value, note, at, person) VALUES (?, ?, ?, ?, ?, ?, ?)').run(id, collection, i.type, i.value, '', now, who);
+        this.addRecord(who, id, 'save', '', { verdict: 'No verdict', why: `Listed by ${from}. Not looked up yet.`, top: `Listed by ${from}`, rule: 'Received, not looked up', flagged: 0, answered: 0, replies: [{ source: from, id: 0, at: now, answer: { status: 'Info', summary: 'Listed', note: i.about || undefined } }] });
+        added++;
+      }
+      if (items.length && raises(tlp, this.labelOf(collection))) this.setLabel(who, collection, tlp);
+    });
+    return added;
+  }
+  /** Marks what a feed took back. People decide what to do with it. */
+  withdrawn(collection: string, from: string, gone: Ioc[]) {
+    const tag = `withdrawn by ${from}`.slice(0, 50);
+    for (const g of gone) {
+      const i = this.db.prepare('SELECT id, tags FROM saved_item WHERE collection = ? AND type = ? AND value = ?').get(collection, g.type, g.value) as any;
+      const tags: string[] = i ? JSON.parse(i.tags) : [tag];
+      if (!tags.includes(tag)) this.db.prepare('UPDATE saved_item SET tags = ? WHERE id = ?').run(JSON.stringify([...tags, tag]), i.id);
+    }
+  }
   /** Asks every source again about everything in a collection. */
-  check(who: string, collection: string, sourcesFor: (type: IocType) => string[], auto = false): string {
-    const items = this.db.prepare('SELECT type, value FROM saved_item WHERE collection = ? ORDER BY at, rowid').all(collection) as unknown as Ioc[];
+  check(who: string, collection: string, sourcesFor: (type: IocType) => string[], auto = false, only?: Ioc[]): string {
+    const items = only ?? this.db.prepare('SELECT type, value FROM saved_item WHERE collection = ? ORDER BY at, rowid').all(collection) as unknown as Ioc[];
     return this.create(who, items, sourcesFor, { check: collection, auto, tlp: this.labelOf(collection) });
   }
   checkOf(lookup: string): string | null {
