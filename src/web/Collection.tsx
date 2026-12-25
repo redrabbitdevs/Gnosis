@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import type { CollectionView, SavedItem, VerdictRecord } from '../core/api.ts';
-import type { Tlp } from '../core/tlp.ts';
+import { loosens, type Tlp } from '../core/tlp.ts';
 import { WatchPanel } from './WatchPanel.tsx';
 import { CareNote, sourceName, SourceAnswer, TeamDrop } from './answers.tsx';
 import { call, date, dateTime } from './data.ts';
@@ -107,9 +107,11 @@ function Edit({ data, onSave, onClose, onError }: { data: CollectionView; onSave
   const drop = () => call('DELETE', 'collections/' + data.id).then(() => { location.hash = '#/saved'; }, (e) => onError(e.message));
   return (
     <form className="target stack" aria-label="Name and label" onSubmit={(e) => { e.preventDefault(); onSave(String(new FormData(e.currentTarget).get('name')), tlp); }}>
+      <h2>Name and label</h2>
       <label className="field" style={{ maxWidth: 420 }}>Name<input name="name" required maxLength={100} className="input" defaultValue={data.name} autoComplete="off" autoFocus /></label>
-      <LabelPicker value={tlp} onPick={setTlp} />
-      <p className="small soft">Every export carries the label.</p>
+      <LabelPicker value={tlp} onPick={setTlp} floor={data.access === 'owner' ? undefined : data.tlp} />
+      <p className="small soft">Every export carries the label. {data.access !== 'owner' ? 'Only the owner can loosen it.' : loosens(data.tlp, tlp) ? 'This lets more people see it, and is recorded below.' : ''}</p>
+      {data.labels.length > 0 && <Drop title="Label changes" n={String(data.labels.length)}><ul className="small">{data.labels.map((l) => <li key={l.at}>{date(l.at)}{l.by && `, ${l.by}`}: {l.was ?? 'No label'} to {l.now ?? 'no label'}</li>)}</ul></Drop>}
       <div className="between">
         <div className="row"><button className="btn cta">Save</button><button type="button" className="btn" onClick={onClose}>Cancel</button></div>
         {data.access !== 'owner' ? null : sure ? <div className="row"><span className="small">Delete it, with every note and saved verdict?</span><button type="button" className="btn" onClick={drop}>Delete collection</button><button type="button" className="btn" onClick={() => setSure(false)}>Keep it</button></div>

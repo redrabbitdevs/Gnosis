@@ -18,7 +18,7 @@ export function Related({ id, pos }: { id: string; pos: string }) {
   const all = picked.length === open.length;
   async function go() {
     setBusy(true);
-    try { location.hash = '#/lookup/' + (await call<{ id: string }>('POST', 'lookups', { text: picked.join('\n') })).id; } catch (e) { setError((e as Error).message); setBusy(false); }
+    try { location.hash = '#/lookup/' + (await call<{ id: string }>('POST', 'lookups', { text: picked.join('\n'), tlp: data!.tlp })).id; } catch (e) { setError((e as Error).message); setBusy(false); }
   }
   return (
     <>

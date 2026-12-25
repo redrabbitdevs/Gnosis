@@ -17,7 +17,7 @@ tidy();
 setInterval(tidy, 24 * 3600_000).unref();
 runner.add(store.waiting());
 
-const server = createApp(store, runner, { web: join(root, 'dist'), people, safe, url: process.env.GNOSIS_URL || undefined, hosts: (process.env.GNOSIS_HOSTS ?? '').split(',').map((h) => h.trim().toLowerCase()).filter(Boolean) });
+const server = createApp(store, runner, { web: join(root, 'dist'), people, safe, url: process.env.GNOSIS_URL || undefined, proxies: Math.max(0, Math.floor(Number(process.env.GNOSIS_PROXIES))) || 0, hosts: (process.env.GNOSIS_HOSTS ?? '').split(',').map((h) => h.trim().toLowerCase()).filter(Boolean) });
 server.due();
 setInterval(server.due, 5 * 60_000).unref();
 server.listen(port, host, () => console.log(`Gnosis is running at http://localhost:${port}`));

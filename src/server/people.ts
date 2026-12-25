@@ -25,7 +25,11 @@ const token = () => randomBytes(32).toString('base64url');
 const COST = { N: 2 ** 17, r: 8, p: 1, maxmem: 200 * 1024 * 1024 };
 let running = 0;
 const queue: (() => void)[] = [];
+const WAITING = 8;
+/** Too many passwords at once. Nothing was checked. */
+export class Busy extends Error {}
 async function derive(password: string, salt: Buffer): Promise<Buffer> {
+  if (running >= 2 && queue.length >= WAITING) throw new Busy();
   if (running >= 2) await new Promise<void>((ok) => queue.push(ok)); else running++;
   try {
     return await new Promise((ok, no) => scrypt(password.normalize('NFKC'), salt, 32, COST, (e, k) => (e ? no(e) : ok(k))));

@@ -3,7 +3,7 @@ import { heldBy, hostOf, isInternal, v4, v6 } from './net.ts';
 
 const HOST = /^(?=.{4,253}$)([a-z0-9_]([a-z0-9_-]{0,61}[a-z0-9])?\.)+([a-z]{2,63}|xn--[a-z0-9-]{2,59})$/i;
 const FILEISH = /\.(zip|mov|sh|py|pl|rs|md|app)$/i;
-const INTERNAL_NAME = /(^|\.)(localhost|local|internal|intranet|corp|lan|home\.arpa)$/i;
+const INTERNAL_NAME = /(^|\.)(localhost|localdomain|local|internal|intranet|private|corp|lan|home|home\.arpa)$/i;
 const PURL = /^pkg:[a-z][a-z0-9.+-]*\/[^\s?#]+/i;
 const WALLET = [/^bc1[a-z0-9]{11,71}$/i, /^[13][1-9A-HJ-NP-Za-km-z]{25,34}$/, /^0x[0-9a-f]{40}$/i, /^T[1-9A-HJ-NP-Za-km-z]{33}$/];
 const DNS = ['8.8.8.8', '8.8.4.4', '1.1.1.1', '1.0.0.1', '9.9.9.9'];
@@ -53,7 +53,7 @@ export function shape(t: string): Shape {
     if (isInternal(host) || INTERNAL_NAME.test(host)) return { type: 'URL', value: t, skip: true, locked: true, note: 'Internal address, skipped' };
     return { type: 'URL', value: t };
   }
-  if (/^[^@\s]+@[^@\s]+$/.test(t) && HOST.test(t.split('@')[1])) return { type: 'Email', value: t.toLowerCase(), note: 'Its domain is what gets looked up' };
+  if (/^[^@\s]+@[^@\s]+$/.test(t) && HOST.test(t.split('@')[1])) return INTERNAL_NAME.test(t) ? { type: 'Email', value: t.toLowerCase(), skip: true, locked: true, note: 'Internal address, skipped' } : { type: 'Email', value: t.toLowerCase(), note: 'Its domain is what gets looked up' };
   if (/^[0-9a-f]+$/i.test(t)) {
     const type = ({ 32: 'MD5', 40: 'SHA-1', 64: 'SHA-256', 128: 'SHA-512' } as Record<number, IocType>)[t.length];
     if (type) return { type, value: t.toLowerCase() };
@@ -66,6 +66,12 @@ export function shape(t: string): Shape {
     return { type: 'Domain', value: t.toLowerCase(), note: FILEISH.test(t) ? 'Could be a file name. Skip it if so' : undefined };
   }
   return { type: 'Unknown', value: t, skip: true, locked: true, note: 'Not recognized, so it will not be looked up' };
+}
+
+/** True for anything whose host only means something inside a network. Asked again right before a question goes out. */
+export function isLocal(value: string): boolean {
+  const host = hostOf(value);
+  return isInternal(value) || isInternal(host) || INTERNAL_NAME.test(host);
 }
 
 const SECRET = /(token|secret|signature|password|passwd|apikey|session|invite|ticket|jwt)$|^(key|sig|pwd|pass|reset|code|sid|auth|otp|api_key)$/i;
@@ -143,6 +149,8 @@ function decide(c: Shape, key: string, choices: Choices, rules: Rules): Item {
   const asks: Ioc = trim || c.type === 'Email'
     ? { type: v4(host) !== null ? 'IPv4' : v6(host) !== null ? 'IPv6' : 'Domain', value: host }
     : { type: c.type, value: c.value };
+  // an address or link can hide an internal host that only shows once it is taken apart
+  if (isLocal(asks.value)) return { ...base, locked: true, note: 'Internal address, skipped' };
   const why = rules.blocked(asks.type);
   if (why) return { ...base, locked: true, note: why };
   let note = c.note;

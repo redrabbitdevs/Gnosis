@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { holdEntry, isPrivateLink, parse, shape } from '../src/core/detect.ts';
 import { heldBy, hostOf, isInternal } from '../src/core/net.ts';
 import { rule, type Reply } from '../src/core/verdict.ts';
+import { loosens } from '../src/core/tlp.ts';
 import { blocked } from '../src/core/sources/index.ts';
 
 const open = { hold: [] as string[], blocked: () => '' };
@@ -87,4 +88,26 @@ test('verdict rules', () => {
   assert.equal(v(r('VirusTotal', 'No answer')), 'No verdict');
   assert.equal(v(r('EPSS', 'Info', { judges: false })), 'No verdict');
   assert.match(rule([r('ThreatFox', 'No record'), r('VirusTotal', 'No answer')]).why, /VirusTotal did not answer/);
+});
+
+test('internal hosts are never sent, however they are written', () => {
+  const rules = { hold: [], blocked: () => '' };
+  for (const t of ['alice@server.local', 'alice@dc01.corp', 'Alice@Mail.Internal', 'http://user:pw@db.lan/x', 'http://nas.localdomain/?mail=a@b.example', 'https://intranet.home/reset/abc123def456ghi789jkl'])
+    for (const choices of [{}, { flip: { ['Email ' + t.toLowerCase()]: true, ['URL ' + t]: true }, full: { ['URL ' + t]: true } }])
+      assert.deepEqual(parse(t, choices, rules).asks, [], t);
+  assert.deepEqual(parse('bob@evil.example', {}, rules).asks.map((a) => a.value), ['evil.example', 'bob@evil.example']);
+});
+
+test('a lesser problem is suspicious, and never helps to make something malicious', () => {
+  const f = (source: string, weak = false): Reply => ({ source, judges: true, answer: { status: 'Flagged', summary: 'x', weak } });
+  assert.equal(rule([f('Kaspersky', true)]).verdict, 'Suspicious');
+  assert.match(rule([f('Kaspersky', true)]).why, /^Kaspersky found a lesser problem/);
+  assert.equal(rule([f('Kaspersky', true), f('VirusTotal')]).verdict, 'Suspicious');
+  assert.equal(rule([f('Kaspersky', true), f('Pulsedive', true)]).verdict, 'Suspicious');
+  assert.equal(rule([f('Kaspersky'), f('VirusTotal')]).verdict, 'Malicious');
+});
+
+test('a label only gets looser on purpose', () => {
+  assert.deepEqual([loosens('TLP:RED', null), loosens('TLP:RED', 'TLP:AMBER'), loosens(null, 'TLP:CLEAR'), loosens('TLP:AMBER', 'TLP:CLEAR')], [true, true, true, true]);
+  assert.deepEqual([loosens(null, 'TLP:GREEN'), loosens('TLP:CLEAR', null), loosens('TLP:GREEN', 'TLP:RED'), loosens('TLP:RED', 'TLP:RED'), loosens(null, null)], [false, false, false, false, false]);
 });

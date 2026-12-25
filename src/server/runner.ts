@@ -1,5 +1,6 @@
 import { SourceError, type Answer, type Http, type Ioc, type KeyId, type Source } from '../core/types.ts';
 import { heldBy } from '../core/net.ts';
+import { isLocal } from '../core/detect.ts';
 import { named } from '../core/sources/http.ts';
 import { KEYS, sourceById } from '../core/sources/index.ts';
 import type { Records as Store, Task } from './records.ts';
@@ -70,6 +71,7 @@ export class Runner {
       if (!source) { lane.queue.shift(); this.end(t, silent('This source was removed')); continue; }
       // the list may have changed since the lookup started, so it is checked again right before asking
       if (heldBy(this.store.hold().map((h) => h.value), t.ioc.value)) { lane.queue.shift(); this.end(t, silent('Held back by your never look up list')); continue; }
+      if (isLocal(t.ioc.value)) { lane.queue.shift(); this.end(t, silent('Internal address, never sent')); continue; }
       const slot = source.key ? this.store.pickKey(source.key, t.person) : null;
       if (source.key && !slot && !source.optional) { lane.queue.shift(); this.end(t, silent('Its key was removed')); continue; }
       // a key was added or removed since this was queued
@@ -93,7 +95,7 @@ export class Runner {
       lane.queue.shift();
       lane.busy++;
       this.ask(source, t.ioc, slot?.key ?? '').then(
-        (a) => { if (this.store.isWaiting(t)) this.store.finish(t, this.store.addAnswer(t, owner, a), false); },
+        (a) => { if (this.store.isWaiting(t)) this.store.finish(t, this.store.addAnswer(t, t.red ? t.person : owner, a), false); },
         (e) => this.failed(name, t, e instanceof SourceError && e.kind === 'key' && !slot ? new SourceError('down', 'Refused the request') : e),
       ).catch((e) => console.error('Could not store an answer:', (e as Error).message)).finally(() => {
         lane.busy--;

@@ -21,6 +21,8 @@ export interface Answer {
   scanners?: Scanner[];
   /** An exact listing, or enough scanners, to be malicious without a second source. */
   strong?: boolean;
+  /** A lesser problem, such as adware. It makes something suspicious, but never helps to make it malicious. */
+  weak?: boolean;
   /** The page for this indicator on the source's own site. */
   link?: string;
   /** Other indicators this answer mentions. A connection is a lead, not a verdict. */

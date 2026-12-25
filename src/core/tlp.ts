@@ -12,3 +12,5 @@ const STRICT = Object.keys(TLP) as Tlp[];
 /** Whether adding something labelled `from` means `to` has to become stricter. Without a label counts as stricter than CLEAR, and looser than the rest. */
 export const raises = (from: Tlp | null, to: Tlp | null): from is Tlp =>
   !!from && (to ? STRICT.indexOf(from) < STRICT.indexOf(to) : from !== 'TLP:CLEAR');
+/** Whether going from one label to the other lets more people see it. */
+export const loosens = (was: Tlp | null, now: Tlp | null): boolean => (was ? raises(was, now) : now === 'TLP:CLEAR');

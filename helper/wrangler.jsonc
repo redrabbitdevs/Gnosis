@@ -4,6 +4,9 @@
   "main": "worker.ts",
   "compatibility_date": "2026-12-01",
   "workers_dev": true,
+  // counts what each invite code used
+  "durable_objects": { "bindings": [{ "name": "QUOTA", "class_name": "Quota" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Quota"] }],
   "vars": {
     // the address of your Pages site, without a path, such as https://your-name.github.io
     "ORIGIN": ""

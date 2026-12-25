@@ -24,7 +24,7 @@ export interface SourceReply {
   /** null while waiting. */
   answer: SentAnswer | null;
 }
-export type SentAnswer = (Omit<Answer, 'scanners' | 'raw' | 'strong' | 'related'> & { id: number; at: number; hasScanners: boolean; reused: boolean });
+export type SentAnswer = (Omit<Answer, 'scanners' | 'raw' | 'strong' | 'weak' | 'related'> & { id: number; at: number; hasScanners: boolean; reused: boolean });
 export interface Row extends Ioc {
   pos: number;
   verdict: Verdict;
@@ -43,7 +43,7 @@ export interface Row extends Ioc {
 }
 /** `held` means it is on the never look up list. */
 export interface Link extends Ioc { how: string; by: string[]; verdict: Verdict | null; held: boolean }
-export interface LinksView extends Ioc { links: Link[] }
+export interface LinksView extends Ioc { tlp: Tlp | null; links: Link[] }
 export interface LookupView { id: string; at: number; tlp: Tlp | null; now: number; waiting: number; total: number; rows: Row[] }
 export interface HistoryRow { id: string; at: number; count: number; first: string; tally: Partial<Record<Verdict, number>>; hits: { value: string; verdict: Verdict }[] }
 
@@ -88,6 +88,7 @@ export interface SavedItem extends Ioc {
 }
 export type Access = 'owner' | 'edit' | 'view';
 export interface Share { person: string; name: string; edit: boolean }
-export interface CollectionView { access: Access; owner: string; everyone: { edit: boolean } | null; shares: Share[]; id: string; name: string; tlp: Tlp | null; at: number; now: number; checking: { lookup: string; waiting: number; total: number } | null; items: SavedItem[]; watch: Watch | null }
+export interface CollectionView { access: Access; owner: string; everyone: { edit: boolean } | null; shares: Share[]; id: string; name: string; tlp: Tlp | null; at: number; now: number; checking: { lookup: string; waiting: number; total: number } | null; items: SavedItem[]; watch: Watch | null; /** Newest first. */ labels: LabelChange[] }
+export interface LabelChange { at: number; by: string; was: Tlp | null; now: Tlp | null }
 export interface CollectionRow { access: Access; owner: string; shared: string; id: string; name: string; tlp: Tlp | null; count: number; worst: Verdict | null; changed: number; last: number | null; every: number; hit: string }
 export interface SaveResult { saved: number; updated: number; waiting: number }

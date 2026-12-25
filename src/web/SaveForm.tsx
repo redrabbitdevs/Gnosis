@@ -46,7 +46,7 @@ export function SaveForm({ lookup, rows, one, start, from, onClose }: { lookup: 
             {into === 'new' && <label className="field" style={{ flex: '1 1 220px' }}>Name of the new collection<input name="name" required maxLength={100} className="input" autoComplete="off" /></label>}
             <label className="field" style={{ flex: '2 1 220px' }}>Note (optional)<input name="note" maxLength={5000} className="input" autoComplete="off" /></label>
           </div>
-          {into === 'new' && <LabelPicker value={tlp} onPick={setTlp} />}
+          {into === 'new' && <LabelPicker value={tlp} onPick={setTlp} floor={from ?? undefined} />}
           {into !== 'new' && raises(from, list?.find((c) => c.id === into)?.tlp ?? null) && <p className="small">These came with {from}, so the collection gets that label too.</p>}
           <p className="small soft">The verdict, its reason and every answer are saved as they are now.{waiting > 0 && ` ${plural(waiting, 'indicator is', 'indicators are')} still waiting for an answer and will be left out.`}</p>
           {error && <Failed text={error} />}
