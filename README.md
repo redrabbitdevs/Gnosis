@@ -1,1 +1,94 @@
 # Gnosis
+
+Look up indicators of compromise across several enrichment sources at once.
+
+Paste one or many. Gnosis works out what each one is, undoes defanging, asks every source you have a key for, and shows one verdict with the reasons behind it.
+
+## Run it
+
+You need Node.js 22.18 or later.
+
+```bash
+npm ci
+```
+
+```bash
+npm run build
+```
+
+```bash
+npm start
+```
+
+Open http://localhost:8080 and add your keys under **API keys**. CVE lookups work without a key.
+
+Or with Docker:
+
+```bash
+docker compose up --build
+```
+
+**There is no sign-in yet.** Gnosis only answers on your own computer by default. Do not open it to a network: anyone who can reach it can use your keys.
+
+## Sources
+
+| Source | Covers | Key |
+| --- | --- | --- |
+| VirusTotal | IP, domain, URL, MD5, SHA-1, SHA-256 | Yes |
+| ThreatFox, URLhaus, MalwareBazaar | IPv4, domain, URL, MD5, SHA-1, SHA-256 | One abuse.ch key for all three |
+| AbuseIPDB | IP, IP range | Yes |
+| CISA KEV, EPSS | CVE | No |
+
+Other types (ASN, package, wallet, certificate and more) are recognized, but no source covers them yet.
+
+Gnosis only looks things up. It never submits a file or URL for scanning.
+
+## What leaves your computer
+
+- Private addresses and internal names are never sent.
+- Anything on the **Never look up** list under Settings is never sent. The server checks again right before each request.
+- Links that look private, such as password resets, are cut down to their domain unless you choose otherwise. This goes by patterns, so it can miss some.
+- For an email address, only the domain is sent.
+
+## Verdicts
+
+| Verdict | When |
+| --- | --- |
+| Malicious | An exact abuse.ch listing, 20 or more VirusTotal scanners, or two unrelated sources that flag it |
+| Exploited | A CVE listed in CISA KEV |
+| Suspicious | One source flags it: 5 or more VirusTotal scanners, 50% AbuseIPDB confidence, or a host with malware links on URLhaus |
+| No detections | At least one source knows it and none flag it |
+| Unknown | No source that answered has a record |
+| No verdict | No source judges this type, or none answered |
+
+None of these means "safe".
+
+## Settings
+
+| Variable | Default | What it does |
+| --- | --- | --- |
+| `PORT` | `8080` | Port to listen on |
+| `HOST` | `127.0.0.1` | Address to listen on |
+| `GNOSIS_DATA` | `./data` | Where the database and encryption key are kept |
+| `GNOSIS_SECRET` | made on first start | 32 bytes in base64 that encrypt your API keys. Set it to keep the key apart from the database |
+| `GNOSIS_HOSTS` | | Extra host names to accept, separated by commas |
+
+To back up, stop Gnosis and copy the whole data folder. Without `secret.key`, saved API keys cannot be read.
+
+## GitHub Pages version
+
+`npm run build:pages` makes a static version that recognizes and cleans indicators in the browser and sends nothing. Looking them up from there needs a helper, which is not built yet.
+
+To put it online, choose **GitHub Actions** as the source under Settings, Pages, then run the **Pages** workflow by hand. The site is public unless your GitHub plan allows private Pages.
+
+## Working on it
+
+```bash
+npm run dev
+```
+
+```bash
+npm test
+```
+
+`src/core` holds everything both versions share: identification, sources and verdict rules. Each source is one file in `src/core/sources`. `src/server` is the local server, and `src/web` is the screens.

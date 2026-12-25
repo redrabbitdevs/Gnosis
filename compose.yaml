@@ -1,0 +1,11 @@
+services:
+  gnosis:
+    build: .
+    restart: unless-stopped
+    ports:
+      # this computer only. There is no sign-in yet, so do not open it to a network
+      - "127.0.0.1:8080:8080"
+    volumes:
+      - gnosis:/data
+volumes:
+  gnosis:

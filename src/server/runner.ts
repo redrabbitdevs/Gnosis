@@ -1,0 +1,112 @@
+import { SourceError, type Answer, type Http, type KeyId } from '../core/types.ts';
+import { heldBy } from '../core/net.ts';
+import { KEYS, sourceById } from '../core/sources/index.ts';
+import type { Store, Task } from './store.ts';
+
+const MINUTE = 60_000;
+const TRIES = 3;
+const silent = (summary: string): Answer => ({ status: 'No answer', summary });
+
+interface Lane { queue: Task[]; busy: number; sent: number[]; pausedUntil: number; timer?: NodeJS.Timeout }
+
+/** One queue per key, each at its own pace, so a slow source never holds up the others. */
+export class Runner {
+  private lanes = new Map<string, Lane>();
+  private refused = new Set<string>();
+  private closed = false;
+  private store: Store;
+  private http: Http;
+  private retryMs: number;
+
+  constructor(store: Store, http: Http = fetch, retryMs = 2000) {
+    this.store = store;
+    this.http = http;
+    this.retryMs = retryMs;
+  }
+
+  /** Also picks up whatever was waiting when the server last stopped. */
+  add(tasks: Task[]) {
+    const touched = new Set<string>();
+    for (const t of tasks) {
+      const name = sourceById(t.source)?.key ?? t.source;
+      if (!this.lanes.has(name)) this.lanes.set(name, { queue: [], busy: 0, sent: [], pausedUntil: 0 });
+      this.lanes.get(name)!.queue.push(t);
+      touched.add(name);
+    }
+    touched.forEach((n) => this.pump(n));
+  }
+  /** After a key changes, give it a clean start. */
+  keyChanged(id: KeyId) {
+    this.refused.delete(id);
+    const lane = this.lanes.get(id);
+    if (lane) { lane.pausedUntil = 0; this.pump(id); }
+  }
+  stop(lookup: string) {
+    for (const t of this.store.waiting(lookup)) this.end(t, silent('Stopped before it was asked'));
+    for (const lane of this.lanes.values()) lane.queue = lane.queue.filter((t) => t.lookup !== lookup);
+  }
+  close() {
+    this.closed = true;
+    for (const l of this.lanes.values()) clearTimeout(l.timer);
+  }
+
+  private end(t: Task, a: Answer) {
+    if (this.store.isWaiting(t)) this.store.finish(t, this.store.addAnswer(t, 'shared', a), false);
+  }
+
+  private pump(name: string) {
+    const lane = this.lanes.get(name)!;
+    clearTimeout(lane.timer);
+    while (!this.closed && lane.queue.length && lane.busy < 4) {
+      const t = lane.queue[0];
+      const source = sourceById(t.source);
+      if (!this.store.isWaiting(t)) { lane.queue.shift(); continue; }
+      if (!source) { lane.queue.shift(); this.end(t, silent('This source was removed')); continue; }
+      // the list may have changed since the lookup started, so it is checked again right before asking
+      if (heldBy(this.store.hold().map((h) => h.value), t.ioc.value)) { lane.queue.shift(); this.end(t, silent('Held back by your never look up list')); continue; }
+      const slot = source.key ? this.store.pickKey(source.key) : null;
+      if (source.key && !slot) { lane.queue.shift(); this.end(t, silent('Its key was removed')); continue; }
+      const owner = slot?.owner ?? 'shared';
+      const ready = this.store.reuse(t, 'me');
+      if (ready !== null) { lane.queue.shift(); this.store.finish(t, ready, true); continue; }
+      if (source.key && slot) {
+        if (this.refused.has(source.key)) { lane.queue.shift(); this.end(t, silent('The API key was refused')); continue; }
+        if (slot.used >= slot.perDay) { lane.queue.shift(); this.end(t, silent('Daily limit reached')); continue; }
+        const now = Date.now();
+        lane.sent = lane.sent.filter((s) => s > now - MINUTE);
+        const wait = Math.max(lane.pausedUntil - now, lane.sent.length >= KEYS[source.key].perMinute ? lane.sent[0] + MINUTE - now : 0);
+        if (wait > 0) { lane.timer = setTimeout(() => this.pump(name), wait + 50); return; }
+        lane.sent.push(now);
+        this.store.countUse(source.key, owner);
+      }
+      lane.queue.shift();
+      lane.busy++;
+      source.ask(t.ioc, slot?.key ?? '', this.http).then(
+        (a) => { if (this.store.isWaiting(t)) this.store.finish(t, this.store.addAnswer(t, owner, a), false); },
+        (e) => this.failed(name, t, e),
+      ).catch((e) => console.error('Could not store an answer:', (e as Error).message)).finally(() => {
+        lane.busy--;
+        this.pump(name);
+      });
+    }
+  }
+
+  private tries = new Map<string, number>();
+  private failed(name: string, t: Task, e: unknown) {
+    const err = e instanceof SourceError ? e : new SourceError('down', 'Sent something unexpected');
+    if (!(e instanceof SourceError)) console.error(`${t.source}:`, e);
+    const lane = this.lanes.get(name)!;
+    const id = [t.lookup, t.pos, t.source, t.asked].join();
+    const n = (this.tries.get(id) ?? 0) + 1;
+    if ((err.kind === 'busy' || err.kind === 'down') && n < TRIES && this.store.isWaiting(t)) {
+      this.tries.set(id, n);
+      if (err.kind === 'busy') { lane.pausedUntil = Date.now() + this.retryMs * 30; lane.queue.unshift(t); return; }
+      const timer = setTimeout(() => { if (!this.closed) { lane.queue.push(t); this.pump(name); } }, this.retryMs * n);
+      timer.unref();
+      return;
+    }
+    this.tries.delete(id);
+    if (err.kind === 'key') this.refused.add(name);
+    this.end(t, silent(err.message));
+  }
+}
