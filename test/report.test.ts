@@ -34,8 +34,8 @@ test('the strictest label counts, and it carries over to a collection', () => {
   assert.equal(findLabel('TLP:REDACTED'), null);
   assert.ok(raises('TLP:AMBER', 'TLP:GREEN') && raises('TLP:GREEN', null) && !raises('TLP:CLEAR', null) && !raises(null, 'TLP:GREEN') && !raises('TLP:GREEN', 'TLP:RED'));
   const s = new Store(':memory:');
-  const l = s.create([{ type: 'Domain', value: 'a.example' }], () => [], { tlp: 'TLP:AMBER' });
-  const c = s.addCollection('X', 'TLP:GREEN');
-  s.save(c, l, undefined, '');
-  assert.equal(s.collection(c)!.tlp, 'TLP:AMBER');
+  const l = s.create('me', [{ type: 'Domain', value: 'a.example' }], () => [], { tlp: 'TLP:AMBER' });
+  const c = s.addCollection('me', 'X', 'TLP:GREEN');
+  s.save('me', c, l, undefined, '');
+  assert.equal(s.collection(c, 'me')!.tlp, 'TLP:AMBER');
 });

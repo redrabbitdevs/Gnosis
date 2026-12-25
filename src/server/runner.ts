@@ -28,18 +28,21 @@ export class Runner {
   add(tasks: Task[]) {
     const touched = new Set<string>();
     for (const t of tasks) {
-      const name = sourceById(t.source)?.key ?? t.source;
+      const name = this.lane(t);
       if (!this.lanes.has(name)) this.lanes.set(name, { queue: [], busy: 0, sent: [], pausedUntil: 0 });
       this.lanes.get(name)!.queue.push(t);
       touched.add(name);
     }
     touched.forEach((n) => this.pump(n));
   }
+  /** Each key has its own lane, so one person's limit never slows down another's. */
+  private lane(t: Task): string {
+    const key = sourceById(t.source)?.key;
+    return key ? `${key} ${this.store.pickKey(key, t.person)?.owner ?? ''}` : t.source;
+  }
   /** After a key changes, give it a clean start. */
   keyChanged(id: KeyId) {
-    this.refused.delete(id);
-    const lane = this.lanes.get(id);
-    if (lane) { lane.pausedUntil = 0; this.pump(id); }
+    for (const [name, lane] of [...this.lanes]) if (name.startsWith(id + ' ')) { this.refused.delete(name); lane.pausedUntil = 0; this.pump(name); }
   }
   stop(lookup: string) {
     for (const t of this.store.waiting(lookup)) this.end(t, silent('Stopped before it was asked'));
@@ -64,13 +67,15 @@ export class Runner {
       if (!source) { lane.queue.shift(); this.end(t, silent('This source was removed')); continue; }
       // the list may have changed since the lookup started, so it is checked again right before asking
       if (heldBy(this.store.hold().map((h) => h.value), t.ioc.value)) { lane.queue.shift(); this.end(t, silent('Held back by your never look up list')); continue; }
-      const slot = source.key ? this.store.pickKey(source.key) : null;
+      const slot = source.key ? this.store.pickKey(source.key, t.person) : null;
       if (source.key && !slot) { lane.queue.shift(); this.end(t, silent('Its key was removed')); continue; }
+      // a key was added or removed since this was queued
+      if (this.lane(t) !== name) { lane.queue.shift(); this.add([t]); continue; }
       const owner = slot?.owner ?? 'shared';
-      const ready = this.store.reuse(t, 'me');
+      const ready = this.store.reuse(t, t.person);
       if (ready !== null) { lane.queue.shift(); this.store.finish(t, ready, true); continue; }
       if (source.key && slot) {
-        if (this.refused.has(source.key)) { lane.queue.shift(); this.end(t, silent('The API key was refused')); continue; }
+        if (this.refused.has(name)) { lane.queue.shift(); this.end(t, silent('The API key was refused')); continue; }
         if (slot.used >= slot.perDay) { lane.queue.shift(); this.end(t, silent('Daily limit reached')); continue; }
         const now = Date.now();
         lane.sent = lane.sent.filter((s) => s > now - MINUTE);

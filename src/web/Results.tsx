@@ -136,7 +136,7 @@ function Detail({ row, now, save, reload, again, back }: { row: Row; now: number
           </Drop>
         ))}
         {row.seen.length > 0 && <Drop title="Seen before" n={plural(row.seen.length, 'time')}>
-          <ul className="scan">{row.seen.map((s) => <li key={s.lookup} style={{ alignItems: 'center' }}><a href={'#/lookup/' + s.lookup}>{dateTime(s.at)}</a><Pill v={s.verdict} /></li>)}</ul>
+          <ul className="scan">{row.seen.map((s) => <li key={s.at + s.by} style={{ alignItems: 'center' }}>{s.lookup ? <a href={'#/lookup/' + s.lookup}>{dateTime(s.at)}</a> : <span>{s.by}, {dateTime(s.at)}</span>}<Pill v={s.verdict} /></li>)}</ul>
         </Drop>}
       </div>
     </>

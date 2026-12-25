@@ -151,6 +151,8 @@ dd { margin: 0; overflow-wrap: anywhere; }
 .rec:hover { border-color: var(--cyan); }
 .rec[aria-pressed=true] { background: var(--on); border-color: var(--cyan); }
 .plain th, .plain td, .plain th:first-child { padding: 8px 8px 8px 0; }
+select.input { min-width: 0; }
+.gate { max-width: 460px; width: 100%; margin: 24px auto; }
 textarea.short { min-height: 88px; flex: none; }
 textarea.out { min-height: 480px; }
 

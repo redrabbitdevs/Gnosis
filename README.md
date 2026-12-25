@@ -75,6 +75,20 @@ Saving keeps a full copy of each verdict: the reason, the rule, every source's a
 - **Sharing labels** follow [TLP 2.0](https://www.first.org/tlp/) and go into every export.
 - **Export** writes text, CSV, JSON or STIX 2.1. STIX holds only bad indicators and leaves out false positives.
 
+## Using it as a team
+
+Gnosis starts without sign-in, for one person on one computer. To share it:
+
+1. Put it behind a web server that adds https, pass the `Host` header through unchanged, and set `GNOSIS_URL`.
+2. Open **Team** and create the first account. Everything saved so far becomes yours. Do this before others can reach the address, because whoever creates it is the admin.
+3. Invite people. Each link works once, for 7 days.
+
+Admins run the team, members look things up, and viewers read what is shared with them. The server checks this on every request. Lookups are private to the person who ran them; collections are private until shared. TLP:RED can only be shared with named people.
+
+Company sign-in works with any OpenID Connect provider. People connect it through their invite link or their account page, never by matching email addresses.
+
+If the last admin is locked out, stop Gnosis and run `node src/server/reset.ts admin@example.com` to print a new sign-in link.
+
 ## Settings
 
 | Variable | Default | What it does |
@@ -83,6 +97,7 @@ Saving keeps a full copy of each verdict: the reason, the rule, every source's a
 | `HOST` | `127.0.0.1` | Address to listen on |
 | `GNOSIS_DATA` | `./data` | Where the database and encryption key are kept |
 | `GNOSIS_SECRET` | made on first start | 32 bytes in base64 that encrypt your API keys. Set it to keep the key apart from the database |
+| `GNOSIS_URL` | | The address people open, such as `https://gnosis.example.com`. Needed behind https |
 | `GNOSIS_HOSTS` | | Extra host names to accept, separated by commas |
 
 To back up, stop Gnosis and copy the whole data folder. Without `secret.key`, saved API keys cannot be read.

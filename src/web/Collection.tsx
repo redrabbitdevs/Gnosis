@@ -3,6 +3,8 @@ import type { CollectionView, SavedItem, VerdictRecord } from '../core/api.ts';
 import type { Tlp } from '../core/tlp.ts';
 import { sourceName, SourceAnswer, TeamDrop } from './answers.tsx';
 import { call, date, dateTime } from './data.ts';
+import { useMe } from './me.ts';
+import { SharePanel } from './SharePanel.tsx';
 import { Drop, Failed, LabelPicker, Pill, plural, Tag } from './ui.tsx';
 
 const latest = (i: SavedItem) => i.records[0];
@@ -26,6 +28,8 @@ export function Collection({ id }: { id: string }) {
   const [data, setData] = useState<CollectionView | null>(null);
   const [error, setError] = useState('');
   const [edit, setEdit] = useState(false);
+  const [sharing, setSharing] = useState(false);
+  const { on } = useMe();
   const [only, setOnly] = useState(false);
   const [picked, setPicked] = useState('');
   const detail = useRef<HTMLElement>(null);
@@ -38,6 +42,7 @@ export function Collection({ id }: { id: string }) {
 
   if (!data) return <><h1>Collection</h1>{error ? <Failed text={error} /> : <p role="status">Loading</p>}<p><a href="#/saved">All collections</a></p></>;
   const act = (method: string, path: string, body?: unknown) => call<CollectionView>(method, `collections/${id}${path}`, body).then((d) => { setData(d); setError(''); }, (e) => { setError(e.message); throw e; });
+  const canEdit = data.access !== 'view';
   const changed = data.items.filter(moved);
   const rows = only ? changed : data.items;
   const item = rows.find((i) => i.id === picked) ?? rows[0];
@@ -53,17 +58,20 @@ export function Collection({ id }: { id: string }) {
           <a href="#/saved" className="small" style={{ alignSelf: 'flex-start' }}>All collections</a>
           <h1>{data.name}</h1>
           <Tag tlp={data.tlp} />
+          {on && data.access !== 'owner' && <p className="small soft">Shared by {data.owner}. {canEdit ? 'You can edit it.' : 'You can view it.'}</p>}
           <p role="status" className="soft">{checking ? `Checking again. ${checking.total - checking.waiting} of ${plural(checking.total, 'answer')} in.` : n ? `${plural(n, 'indicator')}, ${changed.length ? changed.length + ' changed' : 'none changed'} since saving.` : 'Nothing in it yet. Look something up, then choose Save to collection.'}</p>
         </div>
         <div className="row">
-          {n > 0 && (checking
+          {n > 0 && canEdit && (checking
             ? <button type="button" className="btn" onClick={() => call('POST', `lookups/${checking.lookup}/stop`, {}).then(load, (e) => setError(e.message))}>Stop checking</button>
             : <button type="button" className="btn cta" onClick={() => act('POST', '/check', {}).catch(() => {})}>Check {n > 1 ? `all ${n}` : 'it'} again</button>)}
           {n > 0 && <a className="btn" href={'#/export/collection/' + id}>Export</a>}
-          <button type="button" className="btn" aria-expanded={edit} onClick={() => setEdit(!edit)}>Name and label</button>
+          {on && data.access === 'owner' && <button type="button" className="btn" aria-expanded={sharing} onClick={() => setSharing(!sharing)}>Share</button>}
+          {canEdit && <button type="button" className="btn" aria-expanded={edit} onClick={() => setEdit(!edit)}>Name and label</button>}
         </div>
       </div>
       {error && <Failed text={error} />}
+      {sharing && <SharePanel data={data} set={(person, way) => { act('PUT', '/share', { person, way }).catch(() => {}); }} onClose={() => setSharing(false)} />}
       {edit && <Edit data={data} onSave={(name, tlp) => act('PUT', '', { name, tlp }).then(() => setEdit(false), () => {})} onClose={() => setEdit(false)} onError={setError} />}
       {n > 0 && <div role="group" aria-label="Filter indicators" className="row">
         {([['All', false, n], ['Changed since saving', true, changed.length]] as const).map(([name, on, k]) => <button type="button" key={name} className="chip" aria-pressed={only === on} onClick={() => setOnly(on)}>{name}<b>{k}</b></button>)}
@@ -84,7 +92,7 @@ export function Collection({ id }: { id: string }) {
           </table>
         </div>
         <aside ref={detail} tabIndex={-1} className="target detail" aria-label="Selected indicator">
-          <Detail key={item.id} item={item} now={data.now} reload={load} act={act} back={() => { table.current?.focus(); table.current?.scrollIntoView(); }} />
+          <Detail key={item.id} canEdit={canEdit} item={item} now={data.now} reload={load} act={act} back={() => { table.current?.focus(); table.current?.scrollIntoView(); }} />
         </aside>
       </div>}
     </>
@@ -102,14 +110,14 @@ function Edit({ data, onSave, onClose, onError }: { data: CollectionView; onSave
       <p className="small soft">Every export carries the label.</p>
       <div className="between">
         <div className="row"><button className="btn cta">Save</button><button type="button" className="btn" onClick={onClose}>Cancel</button></div>
-        {sure ? <div className="row"><span className="small">Delete it, with every note and saved verdict?</span><button type="button" className="btn" onClick={drop}>Delete collection</button><button type="button" className="btn" onClick={() => setSure(false)}>Keep it</button></div>
+        {data.access !== 'owner' ? null : sure ? <div className="row"><span className="small">Delete it, with every note and saved verdict?</span><button type="button" className="btn" onClick={drop}>Delete collection</button><button type="button" className="btn" onClick={() => setSure(false)}>Keep it</button></div>
           : <button type="button" className="link quiet" onClick={() => setSure(true)}>Delete this collection</button>}
       </div>
     </form>
   );
 }
 
-function Detail({ item, now, reload, act, back }: { item: SavedItem; now: number; reload: () => void; act: (method: string, path: string, body?: unknown) => Promise<void>; back: () => void }) {
+function Detail({ canEdit, item, now, reload, act, back }: { canEdit: boolean; item: SavedItem; now: number; reload: () => void; act: (method: string, path: string, body?: unknown) => Promise<void>; back: () => void }) {
   const [at, setAt] = useState(latest(item).id);
   const [said, setSaid] = useState('');
   const [sure, setSure] = useState(false);
@@ -134,7 +142,7 @@ function Detail({ item, now, reload, act, back }: { item: SavedItem; now: number
         <Drop title="Verdicts on record" n={plural(item.records.length, 'record')} start>
           <div className="stack">
             <div role="group" aria-label="Choose a record" className="stack" style={{ gap: 8 }}>
-              {item.records.map((r) => <button type="button" className="rec" key={r.id} aria-pressed={r === rec} onClick={() => setAt(r.id)}><span><span style={{ display: 'block' }}>{dateTime(r.at)}</span><span className="tiny mute">{r.kind === 'save' ? 'Saved' : 'Checked again'}</span></span><Pill v={r.verdict} /></button>)}
+              {item.records.map((r) => <button type="button" className="rec" key={r.id} aria-pressed={r === rec} onClick={() => setAt(r.id)}><span><span style={{ display: 'block' }}>{dateTime(r.at)}</span><span className="tiny mute">{r.kind === 'save' ? 'Saved' : 'Checked again'}{r.by && ' by ' + r.by}</span></span><Pill v={r.verdict} /></button>)}
             </div>
             <Record rec={rec} now={now} />
           </div>
@@ -142,14 +150,14 @@ function Detail({ item, now, reload, act, back }: { item: SavedItem; now: number
         {item.records.length > 1 && <Drop title="Then and now" n={moved(item) ? 'Changed' : 'No change'}><Compare was={first(item)} is={latest(item)} /></Drop>}
         <TeamDrop ioc={item} team={item.team} onSaved={reload} />
         <Drop title="Note and tags" n={item.note || item.tags.length ? 'Added' : 'None'}>
-          <form className="stack" style={{ gap: 12 }} onSubmit={save}>
+          {!canEdit ? <><p style={{ whiteSpace: 'pre-wrap' }}>{item.note || 'No note.'}</p>{item.tags.length > 0 && <p className="small soft">Tags: {item.tags.join(', ')}</p>}</> : <form className="stack" style={{ gap: 12 }} onSubmit={save}>
             <label className="field">Note<textarea name="note" className="short" maxLength={5000} defaultValue={item.note} onChange={() => setSaid('')} /></label>
             <label className="field">Tags, separated by commas<input name="tags" className="input" defaultValue={item.tags.join(', ')} autoComplete="off" onChange={() => setSaid('')} /></label>
             <div className="row"><button className="btn">Save note</button><span role="status">{said}</span></div>
-          </form>
+          </form>}
         </Drop>
       </div>
-      {sure ? <div className="stack" style={{ gap: 12 }}><p>Remove this indicator from the collection, with its note and saved verdicts?</p><div className="row"><button type="button" className="btn" onClick={() => act('DELETE', '/items/' + item.id).catch(() => {})}>Remove indicator</button><button type="button" className="btn" onClick={() => setSure(false)}>Keep it</button></div></div>
+      {!canEdit ? null : sure ? <div className="stack" style={{ gap: 12 }}><p>Remove this indicator from the collection, with its note and saved verdicts?</p><div className="row"><button type="button" className="btn" onClick={() => act('DELETE', '/items/' + item.id).catch(() => {})}>Remove indicator</button><button type="button" className="btn" onClick={() => setSure(false)}>Keep it</button></div></div>
         : <button type="button" className="link quiet" style={{ alignSelf: 'flex-start' }} onClick={() => setSure(true)}>Remove from collection</button>}
     </>
   );

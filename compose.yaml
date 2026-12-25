@@ -3,7 +3,7 @@ services:
     build: .
     restart: unless-stopped
     ports:
-      # this computer only. There is no sign-in yet, so do not open it to a network
+      # this computer only. Before opening it to a network, see "Using it as a team" in the README
       - "127.0.0.1:8080:8080"
     volumes:
       - gnosis:/data

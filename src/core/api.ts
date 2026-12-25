@@ -3,6 +3,17 @@ import type { Tlp } from './tlp.ts';
 
 /** What the local server sends to the screens. */
 export interface KeySlot { last4: string; perDay: number; used: number }
+/** Admins run the team, members look things up, viewers read what is shared with them. */
+export type Role = 'Admin' | 'Member' | 'Viewer';
+export interface Me { id: string; name: string; email: string; role: Role; password: boolean; sso: boolean }
+export interface Person extends Me { used: number }
+export interface Invite { id: string; email: string; role: Role; at: number; again: boolean }
+export interface Activity { id: number; at: number; who: string; what: string }
+export interface TeamSettings { cap: number; issuer: string; clientId: string; hasSecret: boolean; only: boolean }
+export interface TeamView { people: Person[]; invites: Invite[]; settings: TeamSettings; activity: Activity[]; callback: string; secure: boolean }
+/** Before anything else, the screens ask whether sign-in is needed. */
+export interface SessionView { on: boolean; me: Me | null; sso: boolean; passwords: boolean }
+
 export interface Config {
   keys: Record<KeyId, { shared: KeySlot | null; mine: KeySlot | null }>;
   hold: HoldEntry[];
@@ -24,20 +35,23 @@ export interface Row extends Ioc {
   replies: SourceReply[];
   team: TeamVerdict | null;
   savedIn: { id: string; name: string }[];
-  seen: { lookup: string; at: number; verdict: Verdict }[];
+  /** The lookup is empty when it belongs to someone else. */
+  seen: { lookup: string; at: number; verdict: Verdict; by: string }[];
 }
 export interface LookupView { id: string; at: number; tlp: Tlp | null; now: number; waiting: number; total: number; rows: Row[] }
 export interface HistoryRow { id: string; at: number; count: number; first: string; tally: Partial<Record<Verdict, number>>; hits: { value: string; verdict: Verdict }[] }
 
 /** What people decided. It sits beside the sources' verdict and never replaces it. */
 export type Decision = 'Confirmed malicious' | 'False positive';
-export interface TeamVerdict { verdict: Decision; why: string; at: number }
+export interface TeamVerdict { verdict: Decision; why: string; at: number; by: string }
 
 /** A copy of one verdict and everything behind it. Never edited, so an old verdict can always be explained. */
 export interface VerdictRecord {
   id: number;
   at: number;
   kind: 'save' | 'check';
+  /** Empty until there are accounts. */
+  by: string;
   verdict: Verdict;
   why: string;
   rule: string;
@@ -55,6 +69,8 @@ export interface SavedItem extends Ioc {
   /** Newest first. The last one is how it was when saved. */
   records: VerdictRecord[];
 }
-export interface CollectionView { id: string; name: string; tlp: Tlp | null; at: number; now: number; checking: { lookup: string; waiting: number; total: number } | null; items: SavedItem[] }
-export interface CollectionRow { id: string; name: string; tlp: Tlp | null; count: number; worst: Verdict | null; changed: number; last: number | null; hit: string }
+export type Access = 'owner' | 'edit' | 'view';
+export interface Share { person: string; name: string; edit: boolean }
+export interface CollectionView { access: Access; owner: string; everyone: { edit: boolean } | null; shares: Share[]; id: string; name: string; tlp: Tlp | null; at: number; now: number; checking: { lookup: string; waiting: number; total: number } | null; items: SavedItem[] }
+export interface CollectionRow { access: Access; owner: string; shared: string; id: string; name: string; tlp: Tlp | null; count: number; worst: Verdict | null; changed: number; last: number | null; hit: string }
 export interface SaveResult { saved: number; updated: number; waiting: number }

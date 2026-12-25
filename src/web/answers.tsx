@@ -3,6 +3,7 @@ import type { Decision, SentAnswer, TeamVerdict } from '../core/api.ts';
 import { sourceById } from '../core/sources/index.ts';
 import type { Ioc, Scanner, ScannerKind, Verdict } from '../core/types.ts';
 import { ago, call, dateTime } from './data.ts';
+import { useMe } from './me.ts';
 import { Chevron, Drop, Failed, tone } from './ui.tsx';
 
 export const sourceName = (id: string) => sourceById(id)?.name ?? id;
@@ -62,6 +63,7 @@ const CHOICES: Decision[] = ['Confirmed malicious', 'False positive'];
 /** What people decided. It never changes the sources' verdict. */
 export function TeamDrop({ ioc, team, onSaved }: { ioc: Ioc; team: TeamVerdict | null; onSaved: () => void }) {
   const [error, setError] = useState('');
+  const { canWrite } = useMe();
   const put = (verdict: Decision | null, why = '') => call('PUT', 'team', { type: ioc.type, value: ioc.value, verdict, why }).then(() => { setError(''); onSaved(); }, (e) => setError(e.message));
   function save(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -70,13 +72,14 @@ export function TeamDrop({ ioc, team, onSaved }: { ioc: Ioc; team: TeamVerdict |
   }
   return (
     <Drop title="Team verdict" n={team?.verdict ?? 'None yet'}>
-      {team && <p style={{ marginBottom: 12 }}>{team.why}<span className="small mute" style={{ display: 'block' }}>{dateTime(team.at)}</span></p>}
-      <form className="stack" style={{ gap: 12 }} onSubmit={save} key={team?.at}>
+      {team && <p style={{ marginBottom: 12 }}>{team.why}<span className="small mute" style={{ display: 'block' }}>{team.by && team.by + ', '}{dateTime(team.at)}</span></p>}
+      {!canWrite && !team && <p className="soft">Nobody has set one.</p>}
+      {canWrite && <form className="stack" style={{ gap: 12 }} onSubmit={save} key={team?.at}>
         <fieldset><legend className="small soft">What did you find?</legend>{CHOICES.map((c) => <label className="tick" key={c}><input type="radio" name="verdict" value={c} defaultChecked={team?.verdict === c} />{c}</label>)}</fieldset>
         <label className="field">Reason<input name="why" className="input" maxLength={500} autoComplete="off" /></label>
         {error ? <Failed text={error} /> : <p className="small soft">Shown wherever this indicator appears. The sources’ verdict stays as it is.</p>}
         <div className="row"><button className="btn cta">Save team verdict</button>{team && <button type="button" className="btn" onClick={() => put(null)}>Remove</button>}</div>
-      </form>
+      </form>}
     </Drop>
   );
 }
