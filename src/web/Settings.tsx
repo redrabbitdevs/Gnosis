@@ -45,6 +45,10 @@ export function Settings({ config, onConfig }: { config: Config; onConfig: (c: C
         <div style={{ flex: '1 1 320px' }}><h2>Verdict rules</h2><p className="soft">How many sources must agree, how far each one is trusted, how long reports count, and how often the result matches your team’s verdicts.</p></div>
         <a className="btn" href="#/rules">Open verdict rules</a>
       </section>
+      {!PAGES && admin && <section className="panel between">
+        <div style={{ flex: '1 1 320px' }}><h2>Integrations</h2><p className="soft">Read TAXII feeds, send verdicts to Microsoft Sentinel, Splunk or Elastic, and let them send indicators here.</p></div>
+        <a className="btn" href="#/integrations">Open integrations</a>
+      </section>}
       <section className="panel stack">
         <div><h2>Never look up</h2><p className="soft">Anything here stays inside Gnosis. No source is ever told about it. A domain covers everything under it, and a range covers every address in it. Private addresses are always held back. Anyone who can look things up can add an entry, and only admins can remove one.</p></div>
         <form className="row" style={{ alignItems: 'flex-end', gap: 16 }} onSubmit={add}>

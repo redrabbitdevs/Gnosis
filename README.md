@@ -65,6 +65,7 @@ Gnosis only looks things up. It never submits a file or URL for scanning.
 - Anything on the **Never look up** list under Settings is never sent. The server checks again right before each request.
 - Links that look private, such as password resets, are cut down to their domain unless you choose otherwise. This goes by patterns, so it can miss some.
 - For an email address, only the domain is sent, unless you add a Have I Been Pwned key. That source needs the full address.
+- Verdicts go to the tools an admin connects, and only from collections someone sends. TLP:RED collections never go.
 
 ## Verdicts
 
@@ -96,6 +97,29 @@ Saving keeps a full copy of each verdict: the reason, the rule, every source's a
 - **Source health**, under API keys, shows failures, speed, limits, reused answers and old saved answers for each source.
 - **Connections** draws how the indicators in a collection hang together: shared addresses, names, certificates and malware names, from the answers already saved. A table lists the same.
 - **Export** writes text, CSV, JSON or STIX 2.1, and an incident ticket or executive summary in Markdown. STIX holds only bad indicators and leaves out false positives.
+- **Import STIX**, on the Saved page, reads a STIX 2.0 or 2.1 file in your browser and saves what it lists, with its strictest TLP label. Listed is not judged: the indicators have no verdict until you check them.
+
+## Integrations
+
+Admins set these up under **Settings**, then **Integrations**. They need the local version, because a browser cannot call these services.
+
+| | What happens | What it needs |
+|---|---|---|
+| TAXII 2.1 feed | Read once an hour into a collection, up to 2,000 indicators. Ones the feed takes back get a tag | Address of one collection, and an account if it has one |
+| TAXII 2.1 collection | Verdicts are added as STIX indicators | An account that may write |
+| Microsoft Sentinel | Verdicts go in through the STIX upload API, which Microsoft still calls a preview | An Entra app with the Microsoft Sentinel Contributor role on the workspace |
+| Splunk | Verdicts arrive as `gnosis:indicator` events | An HTTP Event Collector token |
+| Elastic | Verdicts are kept as ECS threat indicators | An API key that may write and delete in one index |
+
+Choose **Send** on a collection to send it once or keep it in step. Only malicious, exploited, suspicious and team-confirmed indicators go. Ones on a known-safe list wait until someone confirms them. If an indicator is cleared or removed, or the collection's label becomes too strict, the next send takes it back. Splunk keeps events, so there it arrives as `"action": "withdrawn"`. Addresses must use https with a certificate this computer trusts.
+
+**Keys for sending here** let a SIEM or playbook add indicators to one collection, and nothing else:
+
+```bash
+curl https://gnosis.example.com/api/ingest -H "Authorization: Bearer $GNOSIS_KEY" -H "Content-Type: application/json" -d '{"title": "Failed logins", "tlp": "TLP:AMBER", "indicators": ["203.0.113.47"]}'
+```
+
+It also takes a STIX bundle, or any other JSON alert, and finds the indicators in it. Up to 1,000 at a time and 60 requests a minute.
 
 ## Using it as a team
 

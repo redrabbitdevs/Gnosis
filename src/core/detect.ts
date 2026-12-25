@@ -162,6 +162,13 @@ function decide(c: Shape, key: string, choices: Choices, rules: Rules): Item {
   return { ...base, note, isPrivate, skipped, asks: skipped ? null : asks, ...(whole && !skipped ? { also: { type: c.type, value: c.value } } : {}) };
 }
 
+/** One exact value from another tool. Null if it is not an indicator, and 'held' if it, or part of it, must stay inside. */
+export function one(value: string, rules: Rules): Ioc | 'held' | null {
+  const c = shape(refang(value.trim()));
+  if (c.type === 'Unknown') return null;
+  const d = decide({ ...c, skip: false }, '', {}, rules);
+  return d.asks && !d.isPrivate ? { type: c.type, value: c.value } : 'held';
+}
 /** Cleans an entry for the never look up list. Returns null if it is not something that can be held. */
 export function holdEntry(text: string): string | null {
   const t = refang(text.trim()).replace(/^\*\./, '').replace(/^\./, '').toLowerCase();

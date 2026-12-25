@@ -3,9 +3,10 @@ import type { CollectionView, SavedItem, VerdictRecord } from '../core/api.ts';
 import { loosens, type Tlp } from '../core/tlp.ts';
 import { WatchPanel } from './WatchPanel.tsx';
 import { CareNote, sourceName, SourceAnswer, TeamDrop } from './answers.tsx';
-import { call, date, dateTime } from './data.ts';
+import { call, date, dateTime, PAGES } from './data.ts';
 import { Tasks, Timeline } from './Case.tsx';
 import { useMe } from './me.ts';
+import { SendPanel } from './SendPanel.tsx';
 import { SharePanel } from './SharePanel.tsx';
 import { Drop, Failed, LabelPicker, Pill, plural, Tag } from './ui.tsx';
 
@@ -30,9 +31,10 @@ export function Collection({ id }: { id: string }) {
   const [data, setData] = useState<CollectionView | null>(null);
   const [error, setError] = useState('');
   const [edit, setEdit] = useState(false);
+  const [sending, setSending] = useState(false);
   const [sharing, setSharing] = useState(false);
   const [part, setPart] = useState<'items' | 'timeline' | 'tasks'>('items');
-  const { on } = useMe();
+  const { on, admin } = useMe();
   const [only, setOnly] = useState(false);
   const [picked, setPicked] = useState('');
   const detail = useRef<HTMLElement>(null);
@@ -73,6 +75,7 @@ export function Collection({ id }: { id: string }) {
             : <button type="button" className="btn cta" onClick={() => act('POST', '/check', {}).catch(() => {})}>Check {n > 1 ? `all ${n}` : 'it'} again</button>)}
           {n > 0 && <a className="btn" href={'#/graph/' + id}>Connections</a>}
           {n > 0 && <a className="btn" href={'#/export/collection/' + id}>Export</a>}
+          {n > 0 && !PAGES && canEdit && <button type="button" className="btn" aria-expanded={sending} onClick={() => setSending(!sending)}>Send</button>}
           {on && data.access === 'owner' && <button type="button" className="btn" aria-expanded={sharing} onClick={() => setSharing(!sharing)}>Share</button>}
           {canEdit && !file && <button type="button" className="btn" onClick={() => { act('PUT', '/case', { status: 'Open', lead: '', summary: '' }).then(() => setPart('timeline'), () => {}); }}>Open a case</button>}
           {canEdit && <button type="button" className="btn" aria-expanded={edit} onClick={() => setEdit(!edit)}>Name and label</button>}
@@ -80,6 +83,7 @@ export function Collection({ id }: { id: string }) {
       </div>
       {error && <Failed text={error} />}
       {sharing && <SharePanel data={data} set={(person, way) => { act('PUT', '/share', { person, way }).catch(() => {}); }} onClose={() => setSharing(false)} />}
+      {sending && <SendPanel key={String(data.tlp)} data={data} admin={admin} onClose={() => setSending(false)} />}
       {edit && <Edit data={data} onSave={(name, tlp) => act('PUT', '', { name, tlp }).then(() => setEdit(false), () => {})} onClose={() => setEdit(false)} onError={setError} />}
       {file && <div role="group" aria-label="Parts of the case" className="row">
         {([['items', 'Indicators', n], ['timeline', 'Timeline', file.timeline.length], ['tasks', 'Open tasks', todo]] as const).map(([p, name, k]) => <button type="button" key={p} className="chip" aria-pressed={part === p} onClick={() => setPart(p)}>{name}<b>{k}</b></button>)}

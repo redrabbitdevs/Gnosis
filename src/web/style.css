@@ -212,3 +212,4 @@ fieldset:disabled .input { color: var(--soft); border-color: var(--line); }
 .s-ok { color: #7ff0b5; } .s-warn { color: var(--warn); } .s-bad { color: var(--bad); } .s-none { color: var(--mute); }
 .use { display: block; width: 96px; height: 5px; margin-top: 5px; border: 1px solid var(--control); border-radius: 2px; background: #1b2040; }
 .use i { display: block; height: 100%; background: var(--cyan); }
+.care { color: var(--care); }

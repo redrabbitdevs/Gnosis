@@ -136,9 +136,11 @@ function pattern({ type, value }: Ioc): string | null {
     default: return null;
   }
 }
+/** What may go to another tool by itself. Anything on a known-safe list needs a person's word first. */
+export const sendable = (rows: ExportRow[]) => stixRows(rows).filter((r) => r.team || !r.care.length);
 /** What a STIX file will hold. Tools may block whatever is listed, so only bad indicators go in. */
 export const stixRows = (rows: ExportRow[]) => rows.filter((r) => isBad(r) && (r.type === 'CVE' || pattern(r)));
-function stix(rows: ExportRow[], o: Options) {
+export function stixObjects(rows: ExportRow[], o: Options): any[] {
   const time = (t: number) => new Date(t).toISOString();
   const refs = o.tlp ? { object_marking_refs: ['marking-definition--' + TLP[o.tlp].stix] } : {};
   const mark = o.tlp ? [{
@@ -161,5 +163,9 @@ function stix(rows: ExportRow[], o: Options) {
       ...(o.notes && r.tags.length ? { labels: r.tags } : {}), ...refs,
     };
   });
-  return { type: 'bundle', id: 'bundle--' + crypto.randomUUID(), ...(objects.length ? { objects: [...mark, ...objects] } : {}) };
+  return objects.length ? [...mark, ...objects] : [];
+}
+function stix(rows: ExportRow[], o: Options) {
+  const objects = stixObjects(rows, o);
+  return { type: 'bundle', id: 'bundle--' + crypto.randomUUID(), ...(objects.length ? { objects } : {}) };
 }

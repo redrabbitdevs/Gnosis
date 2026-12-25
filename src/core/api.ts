@@ -45,6 +45,13 @@ export interface Row extends Ioc {
 /** `held` means it is on the never look up list. */
 export interface Link extends Ioc { how: string; by: string[]; verdict: Verdict | null; held: boolean }
 export interface LinksView extends Ioc { tlp: Tlp | null; links: Link[] }
+export type ConnectorKind = 'taxii-in' | 'taxii-out' | 'sentinel' | 'splunk' | 'elastic';
+/** Its key is never sent back. `tlp` is the strictest label that may go there. */
+export interface Connector { id: string; kind: ConnectorKind; name: string; place: string; tlp: Tlp; collection: string | null; into: string; last: number | null; note: string; failed: boolean }
+export interface TokenRow { id: string; name: string; look: boolean; at: number; used: number | null; into: string }
+export interface ConnectView { connectors: Connector[]; tokens: TokenRow[] }
+/** One tool a collection can be sent to. `there` is how many of its indicators the tool has now. */
+export interface Outlet { id: string; name: string; kind: ConnectorKind; tlp: Tlp; allowed: boolean; auto: boolean; at: number | null; note: string; failed: boolean; there: number }
 export interface RulesView { version: number; policy: Policy; /** Newest first. */ history: { version: number; at: number; by: string; why: string }[] }
 /** How the rules compare with what people decided. `unknown` are those whose answers are no longer kept. */
 export interface Agreement { decided: number; unknown: number; right: number; missed: number; alarms: number; sources: { id: string; right: number; missed: number; alarms: number }[]; differ: (Ioc & { verdict: Verdict; team: Decision; why: string; at: number; by: string })[] }

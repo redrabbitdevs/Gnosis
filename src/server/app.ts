@@ -12,6 +12,7 @@ import { issuerProblem, Oidc, SsoError, type Flow } from './oidc.ts';
 import type { Runner } from './runner.ts';
 import { Safe } from './safe.ts';
 import { Watcher } from './watch.ts';
+import { Connect, incoming } from './connect.ts';
 
 const MAX_BODY = 1_000_000;
 const MIME: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.woff': 'font/woff' };
@@ -36,14 +37,15 @@ async function readBody(req: IncomingMessage): Promise<any> {
 }
 const email = (v: unknown) => { const e = words(v, 200).toLowerCase(); return /^[^\s@]+@[^\s@]+$/.test(e) ? e : refuse('Enter an email address, such as sam@example.com.'); };
 const strong = (v: unknown, p: { name: string; email: string }): string => { const why = passwordProblem(v, p); return why ? refuse(why) : v as string; };
-export function createApp(store: Store, runner: Runner, opts: { web?: string; hosts?: string[]; url?: string; people?: People; safe?: Safe; watcher?: Watcher; http?: typeof fetch; /** Trusted web servers in front of this one. */ proxies?: number } = {}) {
+export function createApp(store: Store, runner: Runner, opts: { web?: string; hosts?: string[]; url?: string; people?: People; safe?: Safe; watcher?: Watcher; connect?: Connect; http?: typeof fetch; /** Trusted web servers in front of this one. */ proxies?: number } = {}) {
   const home = opts.url ? new URL(opts.url) : null;
   const hosts = new Set(['localhost', '127.0.0.1', '[::1]', ...(home ? [home.hostname] : []), ...(opts.hosts ?? [])]);
   const https = home?.protocol === 'https:';
   const people = opts.people ?? new People(store);
   const safe = opts.safe ?? new Safe(store);
   const watcher = opts.watcher ?? new Watcher(store, opts.http);
-  const book = routes(store, runner, safe, watcher, { on: () => people.on(), get: (id) => people.get(id), log: (who, what) => people.log(who, what), cap: () => people.settings().cap });
+  const connect = opts.connect ?? new Connect(store, opts.http);
+  const book = routes(store, runner, safe, watcher, { on: () => people.on(), get: (id) => people.get(id), log: (who, what) => people.log(who, what), cap: () => people.settings().cap }, connect);
   const oidc = new Oidc(opts.http);
   // the browser sends a __Host- cookie only over https and only to this exact address
   const COOKIE = https ? '__Host-gnosis' : 'gnosis';
@@ -237,10 +239,29 @@ export function createApp(store: Store, runner: Runner, opts: { web?: string; ho
     return fail();
   }
 
+  const guesses = new Tries(30, 15 * 60_000);
+  const sends = new Tries(60, 60_000);
+  /** For other tools, which have a key and no account. */
+  async function receive(req: IncomingMessage, res: ServerResponse): Promise<unknown> {
+    if (req.method !== 'POST') return fail();
+    const ip = clientOf(req, opts.proxies ?? 0);
+    const slow = (s: string) => { res.setHeader('Retry-After', s); throw new Bad(429, 'Too many requests. Wait, then try again.'); };
+    if (!guesses.take(ip)) slow('900');
+    const key = connect.bearer(req.headers.authorization);
+    if (!key) throw new Bad(401, 'This needs a key from the Integrations page, as Authorization: Bearer.');
+    guesses.undo(ip);
+    if (!sends.take(key.id)) slow('60');
+    const b = await readBody(req);
+    // it may have been removed while the request came in
+    if (!connect.bearer(req.headers.authorization)) throw new Bad(401, 'This key was removed.');
+    return book.ingest(key, incoming(b, store.hold().map((h) => h.value)));
+  }
+
   /** Counts what would use a shared key, and refuses before anything is sent if a member has too few left. */
   async function api(req: IncomingMessage, res: ServerResponse, url: URL): Promise<unknown> {
     const [, , what, id, act, sub, more] = url.pathname.split('/').map(decodeURIComponent);
     const m = req.method;
+    if (what === 'ingest' && !id) return receive(req, res);
     const found = people.on() ? people.who(read(req, COOKIE)) : ALONE;
     if (what === 'session') return session(req, res, id, people.on() ? found : null);
     if (!found) throw new Bad(401, 'Sign in to continue.');
@@ -289,5 +310,5 @@ export function createApp(store: Store, runner: Runner, opts: { web?: string; ho
       send(500, { error: 'Something went wrong on the server. Its log has the details.' });
     }
   });
-  return Object.assign(server, { due: book.due });
+  return Object.assign(server, { due: () => { book.due(); connect.due().catch((e) => console.error('Connectors:', e)); } });
 }

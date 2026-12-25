@@ -1,14 +1,17 @@
 import { holdEntry, parse, refang, type Choices } from '../core/detect.ts';
 import { blocked, isKeyId, KEYS, sourceById, SOURCES } from '../core/sources/index.ts';
-import { isTlp, loosens } from '../core/tlp.ts';
+import { isTlp, loosens, type Tlp } from '../core/tlp.ts';
 import { covers, heldBy } from '../core/net.ts';
 import { ROLES, STATUSES, type Config, type HistoryRow, type LookupView, type Me, type Role, type Row } from '../core/api.ts';
-import type { IocType, KeyId, Verdict } from '../core/types.ts';
+import type { Ioc, IocType, KeyId, Verdict } from '../core/types.ts';
 import { slim, type Owner, type Records as Store } from './records.ts';
 import type { Runner } from './runner.ts';
 import type { Safe } from './safe.ts';
 import type { Watcher } from './watch.ts';
 import { Cases } from './cases.ts';
+import type { Connect } from './connect.ts';
+import { one } from '../core/detect.ts';
+import { MOST } from '../core/stix.ts';
 import { Health } from './health.ts';
 import { JUDGES, Policies } from './policy.ts';
 import { readPolicy } from '../core/policy.ts';
@@ -93,7 +96,7 @@ export const NO_TEAM: Team = { on: () => false, get: () => null, log: () => {}, 
 type Path = (string | undefined)[];
 type Body = () => Promise<any>;
 
-export function routes(store: Store, runner: Runner, safe: Safe, watcher: Watcher, people: Team = NO_TEAM) {
+export function routes(store: Store, runner: Runner, safe: Safe, watcher: Watcher, people: Team = NO_TEAM, connect?: Connect) {
   store.care = (ioc) => safe.check(ioc);
   const cases = new Cases(store);
   const policies = new Policies(store);
@@ -121,6 +124,24 @@ export function routes(store: Store, runner: Runner, safe: Safe, watcher: Watche
     charge(me, c.items);
     runner.add(store.waiting(store.check(me.id, id, sources(me), auto)));
   }
+  /** Something another tool sent with its key. It is saved, and looked up if the key says so. */
+  function ingest(k: { name: string; collection: string; look: boolean; owner: string }, got: { items: (Ioc & { about: string })[]; tlp: Tlp | null; left: number }) {
+    if (got.items.length > 1000) throw new Bad(413, 'Send up to 1000 indicators at a time.');
+    const has = store.known(k.collection);
+    const fresh = got.items.filter((i) => !has.has(i.type + ' ' + i.value));
+    if (has.size + fresh.length > MOST) throw new Bad(409, `The collection is full. It takes up to ${MOST} indicators.`);
+    const saved = store.receive(k.owner, k.collection, k.name, got.items, got.tlp);
+    const out = { saved, known: got.items.length - saved, left_out: got.left, looked_up: 0, note: '' };
+    const owner = people.on() ? people.get(k.owner) : ALONE;
+    if (!k.look || !fresh.length || !owner || owner.role === 'Viewer') return out;
+    // asking sources tells them about it, which TLP:RED leaves to a person
+    if (store.labelOf(k.collection) === 'TLP:RED') return { ...out, note: 'Not looked up, because the collection is TLP:RED.' };
+    try {
+      charge(owner, fresh);
+      runner.add(store.waiting(store.check(owner.id, k.collection, sources(owner), false, fresh)));
+      return { ...out, looked_up: fresh.length };
+    } catch (e) { if (e instanceof Bad) return { ...out, note: e.message }; throw e; }
+  }
   const due = () => watcher.run((id, owner) => checkAgain(people.on() ? people.get(owner) ?? fail(GONE) : ALONE, id, true));
   const sources = (me: Me) => { const keys = have(store, me.id); return (t: IocType) => SOURCES.filter((s) => s.types.includes(t) && (!s.key || s.optional || keys.includes(s.key))).map((s) => s.id); };
 
@@ -147,6 +168,25 @@ export function routes(store: Store, runner: Runner, safe: Safe, watcher: Watche
       return { lists: safe.lists(), alerts: watcher.settings() };
     }
     if (m !== 'GET' && what !== 'collections') atLeast(what === 'keys' && act === 'shared' || what === 'hold' && m === 'DELETE' ? 'Admin' : 'Member');
+    if (what === 'integrations' && connect) {
+      atLeast('Admin');
+      const mine = (v: unknown): string => typeof v === 'string' && store.access(v, me.id) && store.access(v, me.id) !== 'view' ? v : refuse('Choose a collection that you can change.');
+      if (id === 'tokens') {
+        let token = '';
+        if (m === 'POST') { const b = await body(); token = connect.addToken(me.id, words(b.name, 100) || refuse('Give the key a name.'), mine(b.collection), b.look === true); people.log(me.id, `Made a key for ${words(b.name, 100)} to send indicators here`); }
+        else if (m === 'DELETE' && act) { connect.dropToken(act); people.log(me.id, 'Removed a key for sending indicators here'); }
+        else fail();
+        return { connectors: connect.list(me.id), tokens: connect.tokens(me.id), token };
+      }
+      if (m === 'POST' && !id) {
+        const b = await body();
+        try { await connect.add(b, b.kind === 'taxii-in' ? mine(b.collection) : null); } catch (e) { if (e instanceof Error && e.name === 'LinkError') refuse(e.message); throw e; }
+        people.log(me.id, `Connected ${words(b.name, 100)}`);
+      } else if (id && m === 'DELETE') { if (!connect.exists(id)) fail(); connect.drop(id); people.log(me.id, 'Removed a connected tool'); }
+      else if (id && act === 'read' && m === 'POST') { if (!connect.exists(id)) fail(); await connect.readNow(id); }
+      else if (id || m !== 'GET') fail();
+      return { connectors: connect.list(me.id), tokens: connect.tokens(me.id) };
+    }
     if (what === 'health' && m === 'GET') return health.view(me.id);
     if (what === 'agreement' && m === 'GET') return policies.agreement(me.id);
     if (what === 'rules') {
@@ -310,6 +350,26 @@ export function routes(store: Store, runner: Runner, safe: Safe, watcher: Watche
       else fail();
       return now();
     }
+    if (act === 'import' && m === 'POST') {
+      const b = await body();
+      const hold = store.hold().map((h) => h.value);
+      if (!Array.isArray(b.items) || b.items.length > MOST) refuse(`Import up to ${MOST} indicators at a time.`);
+      const items = (b.items as any[]).flatMap((x) => { const i = typeof x?.value === 'string' ? one(x.value, { hold, blocked: () => '' }) : null; return i && i !== 'held' ? [{ ...i, about: words(x.about, 300) }] : []; });
+      const has = store.known(id);
+      if (has.size + items.filter((i) => !has.has(i.type + ' ' + i.value)).length > MOST) refuse(`A collection takes up to ${MOST} imported indicators.`);
+      return { added: store.receive(me.id, id, words(b.from, 100) || 'a STIX file', items, label(b.tlp)) };
+    }
+    if (act === 'send' && connect) {
+      if (m === 'GET') return connect.outlets(id);
+      const b = await body();
+      const to = connect.outlets(id).find((o) => o.id === b.to) ?? fail('That tool is no longer connected.');
+      if (!to.allowed && (m === 'POST' || b.auto === true) && !to.there) refuse(`${store.labelOf(id) ?? 'A collection without a sharing label'} may not go to ${to.name}.`);
+      const name = store.labelOf(id) === 'TLP:RED' ? 'a restricted collection' : c.name;
+      if (m === 'PUT') { connect.keep(to.id, id, b.auto === true); people.log(me.id, `${b.auto === true ? 'Started' : 'Stopped'} keeping ${to.name} in step with ${name}`); if (b.auto === true) await connect.sendNow(to.id, id); }
+      else if (m === 'POST') { await connect.sendNow(to.id, id); people.log(me.id, `Sent ${name} to ${to.name}`); }
+      else fail();
+      return connect.outlets(id);
+    }
     if (act === 'graph' && m === 'GET') return graph(store, id, me.id) ?? fail(GONE);
     if (act === 'case') {
       const b = m === 'DELETE' ? {} : await body();
@@ -342,5 +402,5 @@ export function routes(store: Store, runner: Runner, safe: Safe, watcher: Watche
     }
     return fail();
   }
-  return { handle, due };
+  return { handle, due, ingest };
 }
