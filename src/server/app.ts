@@ -239,7 +239,7 @@ export function createApp(store: Store, runner: Runner, opts: { web?: string; ho
 
   /** Counts what would use a shared key, and refuses before anything is sent if a member has too few left. */
   async function api(req: IncomingMessage, res: ServerResponse, url: URL): Promise<unknown> {
-    const [, , what, id, act, sub] = url.pathname.split('/').map(decodeURIComponent);
+    const [, , what, id, act, sub, more] = url.pathname.split('/').map(decodeURIComponent);
     const m = req.method;
     const found = people.on() ? people.who(read(req, COOKIE)) : ALONE;
     if (what === 'session') return session(req, res, id, people.on() ? found : null);
@@ -250,7 +250,7 @@ export function createApp(store: Store, runner: Runner, opts: { web?: string; ho
     if (what === 'account') return account(req, me, id);
     if (what === 'team-names' && m === 'GET') { atLeast('Member'); return people.on() ? people.list().filter((p) => p.id !== me.id).map((p) => ({ id: p.id, name: p.name, role: p.role })) : []; }
     if (what === 'people') { atLeast('Admin'); return manage(req, me, id, act, sub); }
-    return book.handle(me, m ?? 'GET', [what, id, act, sub], url.searchParams, () => readBody(req));
+    return book.handle(me, m ?? 'GET', [what, id, act, sub, more], url.searchParams, () => readBody(req));
   }
   function fail(message = 'Not found'): never { throw new Bad(404, message); }
 

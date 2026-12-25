@@ -25,6 +25,7 @@ export function Saved() {
   const [form, setForm] = useState(false);
   const [tlp, setTlp] = useState<Tlp | null>(null);
   const { on, canWrite } = useMe();
+  const [show, setShow] = useState<'all' | 'cases' | 'mine'>('all');
   const [error, setError] = useState('');
   useEffect(() => {
     let live = true;
@@ -35,6 +36,9 @@ export function Saved() {
     e.preventDefault();
     try { location.hash = '#/collection/' + (await call<{ id: string }>('POST', 'collections', { name: new FormData(e.currentTarget).get('name'), tlp })).id; } catch (x) { setError((x as Error).message); }
   }
+  const cases = rows?.filter((c) => c.file && c.file.status !== 'Closed') ?? [];
+  const mine = cases.filter((c) => c.file!.mine);
+  const shown = show === 'cases' ? cases : show === 'mine' ? mine : rows;
   return (
     <>
       <div className="head">
@@ -49,13 +53,14 @@ export function Saved() {
       {error && <Failed text={error} />}
       <Alerts />
       <label className="field" style={{ maxWidth: 520 }}>Search collections, indicators, tags and notes<input type="search" className="input" spellCheck={false} value={q} onChange={(e) => setQ(e.target.value)} /></label>
-      <p role="status" className="soft">{!rows ? 'Loading' : rows.length ? plural(rows.length, 'collection') : q.trim() ? 'Nothing saved matches that. Try part of an indicator, a tag or a word from a note.' : canWrite ? 'Nothing saved yet. Look something up, then choose Save to collection.' : 'Nothing is shared with you yet.'}</p>
-      {!!rows?.length && <div className="panel tpanel">
+      {rows?.some((c) => c.file) && <div role="group" aria-label="Filter collections" className="row">{([['all', 'All', rows.length], ['cases', 'Open cases', cases.length], ...(on ? [['mine', 'For me', mine.length]] : [])] as [typeof show, string, number][]).map(([s, name, k]) => <button type="button" key={s} className="chip" aria-pressed={show === s} onClick={() => setShow(s)}>{name}<b>{k}</b></button>)}</div>}
+      <p role="status" className="soft">{!rows ? 'Loading' : shown!.length ? plural(shown!.length, 'collection') : rows.length ? 'None right now.' : q.trim() ? 'Nothing saved matches that. Try part of an indicator, a tag or a word from a note.' : canWrite ? 'Nothing saved yet. Look something up, then choose Save to collection.' : 'Nothing is shared with you yet.'}</p>
+      {!!shown?.length && <div className="panel tpanel">
         <table role="table">
           <thead role="rowgroup"><tr role="row">{(on ? [['Collection', 23], ['Indicators', 10], ['Most serious', 14], ['Since saving', 12], ['Last checked', 12], ['Sharing label', 15], ['Shared with', 14]] : [['Collection', 28], ['Indicators', 11], ['Most serious', 15], ['Since saving', 16], ['Last checked', 14], ['Sharing label', 16]]).map(([h, w]) => <th key={h} role="columnheader" scope="col" style={{ width: w + '%' }}>{h}</th>)}</tr></thead>
-          <tbody role="rowgroup">{rows.map((c) => (
+          <tbody role="rowgroup">{shown.map((c) => (
             <tr role="row" key={c.id}>
-              <th role="rowheader" scope="row"><a href={'#/collection/' + c.id} style={{ fontWeight: 600 }}>{c.name}</a>{c.hit && <span className="tiny mute" style={{ display: 'block' }}>Has {c.hit}</span>}</th>
+              <th role="rowheader" scope="row"><a href={'#/collection/' + c.id} style={{ fontWeight: 600 }}>{c.name}</a>{c.file && <span className="tiny mute" style={{ display: 'block' }}>Case, {c.file.status.toLowerCase()}{c.file.lead && `, led by ${c.file.lead}`}</span>}{c.hit && <span className="tiny mute" style={{ display: 'block' }}>Has {c.hit}</span>}</th>
               <td role="cell" data-label="Indicators">{c.count}</td>
               <td role="cell" data-label="Most serious">{c.worst ? <Pill v={c.worst} /> : <span className="mute">None yet</span>}</td>
               <td role="cell" data-label="Since saving">{c.changed ? `${c.changed} changed` : <span className="mute">No change</span>}</td>

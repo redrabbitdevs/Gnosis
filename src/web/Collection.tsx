@@ -4,6 +4,7 @@ import { loosens, type Tlp } from '../core/tlp.ts';
 import { WatchPanel } from './WatchPanel.tsx';
 import { CareNote, sourceName, SourceAnswer, TeamDrop } from './answers.tsx';
 import { call, date, dateTime } from './data.ts';
+import { Tasks, Timeline } from './Case.tsx';
 import { useMe } from './me.ts';
 import { SharePanel } from './SharePanel.tsx';
 import { Drop, Failed, LabelPicker, Pill, plural, Tag } from './ui.tsx';
@@ -30,6 +31,7 @@ export function Collection({ id }: { id: string }) {
   const [error, setError] = useState('');
   const [edit, setEdit] = useState(false);
   const [sharing, setSharing] = useState(false);
+  const [part, setPart] = useState<'items' | 'timeline' | 'tasks'>('items');
   const { on } = useMe();
   const [only, setOnly] = useState(false);
   const [picked, setPicked] = useState('');
@@ -52,6 +54,8 @@ export function Collection({ id }: { id: string }) {
     if (matchMedia('(max-width: 1320px)').matches) requestAnimationFrame(() => { detail.current?.focus(); detail.current?.scrollIntoView(); });
   };
   const n = data.items.length;
+  const { file } = data;
+  const todo = file?.tasks.filter((t) => !t.done).length ?? 0;
   return (
     <>
       <div className="head">
@@ -60,6 +64,7 @@ export function Collection({ id }: { id: string }) {
           <h1>{data.name}</h1>
           <Tag tlp={data.tlp} />
           {on && data.access !== 'owner' && <p className="small soft">Shared by {data.owner}. {canEdit ? 'You can edit it.' : 'You can view it.'}</p>}
+          {file && <p className="small soft">Case, {file.status.toLowerCase()}{file.leadName && `, led by ${file.leadName}`}. Opened {date(file.opened)}{file.closed ? `, closed ${date(file.closed)}` : ''}.</p>}
           <p role="status" className="soft">{checking ? `Checking again. ${checking.total - checking.waiting} of ${plural(checking.total, 'answer')} in.` : n ? `${plural(n, 'indicator')}, ${changed.length ? changed.length + ' changed' : 'none changed'} since saving.` : 'Nothing in it yet. Look something up, then choose Save to collection.'}</p>
         </div>
         <div className="row">
@@ -68,12 +73,19 @@ export function Collection({ id }: { id: string }) {
             : <button type="button" className="btn cta" onClick={() => act('POST', '/check', {}).catch(() => {})}>Check {n > 1 ? `all ${n}` : 'it'} again</button>)}
           {n > 0 && <a className="btn" href={'#/export/collection/' + id}>Export</a>}
           {on && data.access === 'owner' && <button type="button" className="btn" aria-expanded={sharing} onClick={() => setSharing(!sharing)}>Share</button>}
+          {canEdit && !file && <button type="button" className="btn" onClick={() => { act('PUT', '/case', { status: 'Open', lead: '', summary: '' }).then(() => setPart('timeline'), () => {}); }}>Open a case</button>}
           {canEdit && <button type="button" className="btn" aria-expanded={edit} onClick={() => setEdit(!edit)}>Name and label</button>}
         </div>
       </div>
       {error && <Failed text={error} />}
       {sharing && <SharePanel data={data} set={(person, way) => { act('PUT', '/share', { person, way }).catch(() => {}); }} onClose={() => setSharing(false)} />}
       {edit && <Edit data={data} onSave={(name, tlp) => act('PUT', '', { name, tlp }).then(() => setEdit(false), () => {})} onClose={() => setEdit(false)} onError={setError} />}
+      {file && <div role="group" aria-label="Parts of the case" className="row">
+        {([['items', 'Indicators', n], ['timeline', 'Timeline', file.timeline.length], ['tasks', 'Open tasks', todo]] as const).map(([p, name, k]) => <button type="button" key={p} className="chip" aria-pressed={part === p} onClick={() => setPart(p)}>{name}<b>{k}</b></button>)}
+      </div>}
+      {file && part === 'timeline' && <Timeline data={data} file={file} act={act} />}
+      {file && part === 'tasks' && <Tasks data={data} file={file} act={act} />}
+      {(!file || part === 'items') && <>
       {n > 0 && <WatchPanel key={JSON.stringify(data.watch)} data={data} set={(w) => { act('PUT', '/watch', w).catch(() => {}); }} />}
       {n > 0 && <div role="group" aria-label="Filter indicators" className="row">
         {([['All', false, n], ['Changed since saving', true, changed.length]] as const).map(([name, on, k]) => <button type="button" key={name} className="chip" aria-pressed={only === on} onClick={() => setOnly(on)}>{name}<b>{k}</b></button>)}
@@ -97,6 +109,7 @@ export function Collection({ id }: { id: string }) {
           <Detail key={item.id} canEdit={canEdit} item={item} now={data.now} reload={load} act={act} back={() => { table.current?.focus(); table.current?.scrollIntoView(); }} />
         </aside>
       </div>}
+      </>}
     </>
   );
 }

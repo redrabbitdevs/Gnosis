@@ -2,12 +2,13 @@ import { holdEntry, parse, refang, shape, type Choices } from '../core/detect.ts
 import { blocked, isKeyId, judge, KEYS, sourceById, SOURCES } from '../core/sources/index.ts';
 import { isTlp, loosens } from '../core/tlp.ts';
 import { covers, heldBy, hostOf } from '../core/net.ts';
-import { ROLES, type Config, type HistoryRow, type Link, type LinksView, type LookupView, type Me, type Role, type Row } from '../core/api.ts';
+import { ROLES, STATUSES, type Config, type HistoryRow, type Link, type LinksView, type LookupView, type Me, type Role, type Row } from '../core/api.ts';
 import type { Answer, Ioc, IocType, KeyId, Verdict } from '../core/types.ts';
 import { slim, type Owner, type Records as Store } from './records.ts';
 import type { Runner } from './runner.ts';
 import type { Safe } from './safe.ts';
 import type { Watcher } from './watch.ts';
+import { Cases } from './cases.ts';
 
 // everything a signed-in person can ask for, whether it comes over http or from the same browser tab
 
@@ -114,6 +115,8 @@ type Body = () => Promise<any>;
 
 export function routes(store: Store, runner: Runner, safe: Safe, watcher: Watcher, people: Team = NO_TEAM) {
   store.care = (ioc) => safe.check(ioc);
+  const cases = new Cases(store);
+  const inTeam = (id: string) => !!people.get(id);
   function charge(me: Me, asks: { type: IocType }[]) {
     if (!people.on() || !asks.length) return;
     const slots = store.slots();
@@ -248,17 +251,17 @@ export function routes(store: Store, runner: Runner, safe: Safe, watcher: Watche
     if (what === 'hold' && m === 'DELETE') { store.dropHold(q.get('value') ?? ''); people.log(me.id, `Took ${words(q.get('value'), 200)} off the never look up list`); return config(store, me.id); }
     return fail();
   }
-  async function collections(me: Me, m: string, [, id, act, item]: Path, q: URLSearchParams, body: Body): Promise<unknown> {
+  async function collections(me: Me, m: string, [, id, act, item, more]: Path, q: URLSearchParams, body: Body): Promise<unknown> {
     const cap = <T extends { access: string }>(c: T): T => (me.role === 'Viewer' ? { ...c, access: 'view' } : c);
     if (!id) {
-      if (m === 'GET') return store.collections(refang((q.get('q') ?? '').trim()).toLowerCase(), me.id).map((c) => ({ ...cap(c), every: watcher.get(c.id)?.days ?? 0 }));
+      if (m === 'GET') return store.collections(refang((q.get('q') ?? '').trim()).toLowerCase(), me.id).map((c) => ({ ...cap(c), every: watcher.get(c.id)?.days ?? 0, file: cases.short(c.id, me.id) }));
       if (m !== 'POST') return fail();
       if (me.role === 'Viewer') throw new Bad(403, 'Viewers can only read. Ask an admin to make you a member.');
       const b = await body();
       return { id: store.addCollection(me.id, named(b.name), label(b.tlp)) };
     }
     const c = cap(store.collection(id, me.id) ?? fail(GONE));
-    const now = () => ({ ...cap(store.collection(id, me.id)!), watch: watcher.get(id) });
+    const now = () => ({ ...cap(store.collection(id, me.id)!), watch: watcher.get(id), file: cases.get(id, inTeam) });
     if (m !== 'GET' && c.access === 'view') throw new Bad(403, 'You can read this collection but not change it.');
     if (act === 'share' && m === 'PUT') {
       if (c.access !== 'owner') throw new Bad(403, 'Only its owner can share this collection.');
@@ -306,6 +309,30 @@ export function routes(store: Store, runner: Runner, safe: Safe, watcher: Watche
         const tags = Array.isArray(b.tags) ? [...new Set(b.tags.map((t: unknown) => words(t, 50)).filter(Boolean))].slice(0, 30) as string[] : [];
         store.editItem(item, words(b.note, 5000), tags);
       } else if (m === 'DELETE') store.dropItem(item);
+      else fail();
+      return now();
+    }
+    if (act === 'case') {
+      const b = m === 'DELETE' ? {} : await body();
+      const file = cases.get(id, inTeam);
+      const who = (v: unknown, was = ''): string => { if (v === '' || v === undefined) return ''; if (v === was) return was; return !people.on() ? '' : typeof v === 'string' && file?.people.some((p) => p.id === v) || v === me.id ? v as string : refuse('That person cannot open this collection. Share it with them first.'); };
+      if (!item && m === 'PUT') {
+        cases.set(me.id, id, STATUSES.includes(b.status) ? b.status : refuse('Choose a status.'), who(b.lead, file?.lead), words(b.summary, 5000));
+        return now();
+      }
+      if (!file) return fail('This collection is not a case yet.');
+      if (item === 'events' && m === 'POST') {
+        const link = words(b.link, 2000);
+        if (link && !/^https?:$/.test(URL.parse(link)?.protocol ?? '')) refuse('A link must start with https:// or http://.');
+        const at = Number(b.at);
+        // half an hour ahead allows for a clock that is a little off
+        if (!Number.isFinite(at) || at < 0 || at > Date.now() + 1800_000) refuse('Enter when it happened. It cannot be in the future.');
+        const about = b.item ? c.items.find((i) => i.id === b.item)?.id ?? fail() : null;
+        cases.entry(me.id, id, at, 'event', words(b.text, 5000) || refuse('Say what happened.'), link, about);
+      } else if (item === 'events' && more && m === 'DELETE') { if (!cases.dropEntry(id, more)) fail(); }
+      else if (item === 'tasks' && !more && m === 'POST') cases.addTask(id, words(b.text, 500) || refuse('Say what needs doing.'), who(b.person));
+      else if (item === 'tasks' && more && m === 'PUT') { if (!cases.setTask(me.id, id, more, who(b.person, file.tasks.find((t) => t.id === more)?.person), b.done === true)) fail(); }
+      else if (item === 'tasks' && more && m === 'DELETE') { if (!cases.dropTask(id, more)) fail(); }
       else fail();
       return now();
     }
