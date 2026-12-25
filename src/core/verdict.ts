@@ -13,7 +13,8 @@ const list = (names: string[]) => names.length < 2 ? names.join('') : names.slic
 
 /** One rule set for every type. It counts sources and never averages their measures. */
 export function rule(replies: Reply[]): Ruling {
-  const judges = replies.filter((r) => r.judges);
+  // a source that only describes something has not judged it
+  const judges = replies.filter((r) => r.judges && r.answer?.status !== 'Info');
   const waiting = replies.filter((r) => !r.answer);
   const silent = judges.filter((r) => r.answer?.status === 'No answer');
   const heard = judges.filter((r) => r.answer && r.answer.status !== 'No answer');
@@ -24,8 +25,9 @@ export function rule(replies: Reply[]): Ruling {
   const gap = silent.length ? ` ${list(silent.map((r) => r.source))} did not answer, so this may be incomplete.` : '';
   const evidence = best ? `${best.source}: ${best.answer!.summary}` : '';
 
-  if (flagged.some((r) => r.source === 'CISA KEV'))
-    return { ...counts, verdict: 'Exploited', rule: 'Listed in CISA KEV', top: evidence, why: 'Listed by CISA as exploited in real attacks.' + gap };
+  const kev = flagged.filter((r) => r.source.endsWith(' KEV'));
+  if (kev.length)
+    return { ...counts, verdict: 'Exploited', rule: 'Listed in CISA KEV or VulnCheck KEV', top: evidence, why: `Listed by ${list(kev.map((r) => r.source.replace(' KEV', '')))} as exploited in real attacks.` + gap };
   if (strong.length)
     return { ...counts, verdict: 'Malicious', rule: 'An exact listing, or 20 or more VirusTotal scanners', top: evidence, why: `${strong[0].source} is enough on its own: ${strong[0].answer!.summary}.` + gap };
   if (new Set(flagged.map((r) => r.family ?? r.source)).size > 1)

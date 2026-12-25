@@ -84,7 +84,7 @@ export function Results({ id }: { id: string }) {
           </table>
         </div>
         {row && <aside ref={detail} tabIndex={-1} className="target detail" aria-label="Selected indicator">
-          <Detail key={row.pos} row={row} now={data.now} save={() => { setSaving('one'); scrollTo(0, 0); }} reload={reload} again={(source) => act('again', { pos: row.pos, source })} back={() => { list.current?.focus(); list.current?.scrollIntoView(); }} />
+          <Detail id={id} key={row.pos} row={row} now={data.now} save={() => { setSaving('one'); scrollTo(0, 0); }} reload={reload} again={(source) => act('again', { pos: row.pos, source })} back={() => { list.current?.focus(); list.current?.scrollIntoView(); }} />
         </aside>}
       </div>
     </>
@@ -103,7 +103,7 @@ function Meter({ row }: { row: Row }) {
   );
 }
 
-function Detail({ row, now, save, reload, again, back }: { row: Row; now: number; save: () => void; reload: () => void; again: (source?: string) => void; back: () => void }) {
+function Detail({ id, row, now, save, reload, again, back }: { id: string; row: Row; now: number; save: () => void; reload: () => void; again: (source?: string) => void; back: () => void }) {
   const done = row.replies.filter((r): r is Done => !!r.answer);
   const groups: [string, SourceReply[], boolean][] = [
     ['Flagged by', done.filter((r) => judges(r) && r.answer.status === 'Flagged'), true],
@@ -136,6 +136,7 @@ function Detail({ row, now, save, reload, again, back }: { row: Row; now: number
             <ul>{l.map((r) => <SourceAnswer key={r.source + (r.answer?.id ?? '')} source={r.source} answer={r.answer} verdict={row.verdict} now={now} scanners={'scanners/' + r.answer?.id} again={() => again(r.source)} />)}</ul>
           </Drop>
         ))}
+        {row.links > 0 && <a className="link" href={`#/related/${id}/${row.pos}`} style={{ padding: '12px 0' }}>Connected to {plural(row.links, 'other indicator')}</a>}
         {row.seen.length > 0 && <Drop title="Seen before" n={plural(row.seen.length, 'time')}>
           <ul className="scan">{row.seen.map((s) => <li key={s.at + s.by} style={{ alignItems: 'center' }}>{s.lookup ? <a href={'#/lookup/' + s.lookup}>{dateTime(s.at)}</a> : <span>{s.by}, {dateTime(s.at)}</span>}<Pill v={s.verdict} /></li>)}</ul>
         </Drop>}

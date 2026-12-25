@@ -38,7 +38,8 @@ export class Runner {
   /** Each key has its own lane, so one person's limit never slows down another's. */
   private lane(t: Task): string {
     const key = sourceById(t.source)?.key;
-    return key ? `${key} ${this.store.pickKey(key, t.person)?.owner ?? ''}` : t.source;
+    const slot = key && this.store.pickKey(key, t.person);
+    return key && (slot || !sourceById(t.source)?.optional) ? `${key} ${slot?.owner ?? ''}` : t.source;
   }
   /** After a key changes, give it a clean start. */
   keyChanged(id: KeyId) {
@@ -68,21 +69,24 @@ export class Runner {
       // the list may have changed since the lookup started, so it is checked again right before asking
       if (heldBy(this.store.hold().map((h) => h.value), t.ioc.value)) { lane.queue.shift(); this.end(t, silent('Held back by your never look up list')); continue; }
       const slot = source.key ? this.store.pickKey(source.key, t.person) : null;
-      if (source.key && !slot) { lane.queue.shift(); this.end(t, silent('Its key was removed')); continue; }
+      if (source.key && !slot && !source.optional) { lane.queue.shift(); this.end(t, silent('Its key was removed')); continue; }
       // a key was added or removed since this was queued
       if (this.lane(t) !== name) { lane.queue.shift(); this.add([t]); continue; }
       const owner = slot?.owner ?? 'shared';
       const ready = this.store.reuse(t, t.person);
       if (ready !== null) { lane.queue.shift(); this.store.finish(t, ready, true); continue; }
+      const pace = slot && source.key ? KEYS[source.key].perMinute : source.perMinute;
       if (source.key && slot) {
         if (this.refused.has(name)) { lane.queue.shift(); this.end(t, silent('The API key was refused')); continue; }
         if (slot.used >= slot.perDay) { lane.queue.shift(); this.end(t, silent('Daily limit reached')); continue; }
+      }
+      if (pace) {
         const now = Date.now();
         lane.sent = lane.sent.filter((s) => s > now - MINUTE);
-        const wait = Math.max(lane.pausedUntil - now, lane.sent.length >= KEYS[source.key].perMinute ? lane.sent[0] + MINUTE - now : 0);
+        const wait = Math.max(lane.pausedUntil - now, lane.sent.length >= pace ? lane.sent[0] + MINUTE - now : 0);
         if (wait > 0) { lane.timer = setTimeout(() => this.pump(name), wait + 50); return; }
         lane.sent.push(now);
-        this.store.countUse(source.key, owner);
+        if (source.key && slot) this.store.countUse(source.key, owner);
       }
       lane.queue.shift();
       lane.busy++;

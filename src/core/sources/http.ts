@@ -1,14 +1,15 @@
-import { SourceError, type Http } from '../types.ts';
+import { SourceError, type Http, type Related } from '../types.ts';
 
 /** One request, with each kind of failure turned into words a person can act on. Returns null for "not found". */
 export async function getJson(http: Http, url: string, init: RequestInit = {}): Promise<any> {
   let res: Response;
   try {
-    res = await http(url, { ...init, redirect: 'error', signal: AbortSignal.timeout(20_000) });
+    res = await http(url, { redirect: 'error', ...init, signal: AbortSignal.timeout(20_000) });
   } catch (e) {
     throw new SourceError('down', (e as Error).name === 'TimeoutError' ? 'Timed out' : 'Could not be reached');
   }
   if (res.status === 404) return null;
+  if (res.status === 403 && res.headers.get('x-ratelimit-remaining') === '0') throw new SourceError('limit', 'Limit of your plan reached');
   if (res.status === 401 || res.status === 403) throw new SourceError('key', 'The API key was refused');
   if (res.status === 402) throw new SourceError('limit', 'Limit of your plan reached');
   if (res.status === 429) {
@@ -24,6 +25,14 @@ export async function getJson(http: Http, url: string, init: RequestInit = {}): 
     throw new SourceError('down', 'Sent something unreadable');
   }
 }
+
+/** The first few different values, and how many more there are. */
+export const list = (all: unknown[], max = 5): string => {
+  const v = [...new Set(all.filter((x) => typeof x === 'string' && x).map(String))];
+  return v.slice(0, max).join(', ') + (v.length > max ? ` and ${v.length - max} more` : '');
+};
+export const known = (how: string, values: unknown): Related[] =>
+  [...new Set((Array.isArray(values) ? values : []).filter((v) => typeof v === 'string' && v && v.length < 2000))].slice(0, 25).map((value) => ({ value, how }));
 
 export const day = (v: unknown): string => {
   const d = typeof v === 'number' ? new Date(v * 1000) : typeof v === 'string' ? new Date(v.replace(' UTC', 'Z').replace(' ', 'T')) : null;

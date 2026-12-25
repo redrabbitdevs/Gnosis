@@ -17,6 +17,7 @@ import { Results } from './Results.tsx';
 import { History } from './History.tsx';
 import { Saved } from './Saved.tsx';
 import { Collection } from './Collection.tsx';
+import { Related } from './Related.tsx';
 import { Export } from './Export.tsx';
 import { Types } from './Types.tsx';
 import { Keys } from './Keys.tsx';
@@ -56,7 +57,7 @@ function App() {
   }, []);
   const role = session?.on ? session.me?.role ?? 'Viewer' : 'Admin';
   const nav = NAV.filter(([p]) => (role !== 'Viewer' || ['saved', 'types'].includes(p)) && (p !== 'team' || role === 'Admin'));
-  const inside: Record<string, [string, string]> = { lookup: ['', 'Results'], collection: ['saved', 'Collection'], export: [id === 'lookup' ? '' : 'saved', 'Export'], account: ['account', 'Your account'] };
+  const inside: Record<string, [string, string]> = { lookup: ['', 'Results'], related: ['', 'Related indicators'], collection: ['saved', 'Collection'], export: [id === 'lookup' ? '' : 'saved', 'Export'], account: ['account', 'Your account'] };
   const sub = page === 'report' && role !== 'Viewer' ? ['', 'Pull from a report'] : PAGES || (page === 'account' && !session?.on) ? undefined : inside[page];
   const at = sub ? sub[0] : nav.some(([p]) => p === page) ? page : nav[0][0];
   const title = sub ? sub[1] : nav.find(([p]) => p === at)![1];
@@ -76,6 +77,7 @@ function App() {
           : page === 'report' && sub ? <Report config={config} />
           : page === 'account' && sub ? <Account session={session} reload={load} />
           : sub && page === 'lookup' ? <Results key={id} id={id} />
+          : sub && page === 'related' ? <Related key={id + more} id={id} pos={more} />
           : sub && page === 'collection' ? <Collection key={id} id={id} />
           : sub ? <Export key={more} from={id === 'lookup' ? 'lookup' : 'collection'} id={more} />
           : at === 'saved' ? <Saved />

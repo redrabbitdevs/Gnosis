@@ -24,7 +24,7 @@ export interface SourceReply {
   /** null while waiting. */
   answer: SentAnswer | null;
 }
-export type SentAnswer = (Omit<Answer, 'scanners' | 'raw' | 'strong'> & { id: number; at: number; hasScanners: boolean; reused: boolean });
+export type SentAnswer = (Omit<Answer, 'scanners' | 'raw' | 'strong' | 'related'> & { id: number; at: number; hasScanners: boolean; reused: boolean });
 export interface Row extends Ioc {
   pos: number;
   verdict: Verdict;
@@ -36,9 +36,14 @@ export interface Row extends Ioc {
   team: TeamVerdict | null;
   care: Care[];
   savedIn: { id: string; name: string }[];
+  /** How many other indicators the answers mention. */
+  links: number;
   /** The lookup is empty when it belongs to someone else. */
   seen: { lookup: string; at: number; verdict: Verdict; by: string }[];
 }
+/** `held` means it is on the never look up list. */
+export interface Link extends Ioc { how: string; by: string[]; verdict: Verdict | null; held: boolean }
+export interface LinksView extends Ioc { links: Link[] }
 export interface LookupView { id: string; at: number; tlp: Tlp | null; now: number; waiting: number; total: number; rows: Row[] }
 export interface HistoryRow { id: string; at: number; count: number; first: string; tally: Partial<Record<Verdict, number>>; hits: { value: string; verdict: Verdict }[] }
 

@@ -1,5 +1,6 @@
 import type { Config } from '../core/api.ts';
 import { holdEntry } from '../core/detect.ts';
+import { KEYS } from '../core/sources/index.ts';
 import type { KeyId } from '../core/types.ts';
 
 /** The GitHub Pages build identifies indicators only. Lookups there wait for the helper. */
@@ -20,7 +21,7 @@ export async function call<T>(method: string, path: string, body?: unknown): Pro
 }
 
 const HOLD = 'gnosis.hold';
-const NO_KEYS = { virustotal: { shared: null, mine: null }, abuseipdb: { shared: null, mine: null }, abusech: { shared: null, mine: null } };
+const NO_KEYS = Object.fromEntries(Object.keys(KEYS).map((k) => [k, { shared: null, mine: null }])) as Config['keys'];
 function local(): Config {
   try { return { keys: NO_KEYS, hold: JSON.parse(localStorage.getItem(HOLD) ?? '[]') }; } catch { return { keys: NO_KEYS, hold: [] }; }
 }

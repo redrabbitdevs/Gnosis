@@ -103,6 +103,8 @@ export interface Item extends Shape {
   isPrivate: boolean;
   /** What outside sources will be told. */
   asks: Ioc | null;
+  /** An email address is only sent whole when a source that needs it has a key. */
+  also?: Ioc;
 }
 
 /**
@@ -125,7 +127,7 @@ export function parse(text: string, choices: Choices, rules: Rules): { items: It
     items.push(decide(c, key, choices, rules));
   }
   const asks = new Map<string, Ioc>();
-  for (const i of items) if (i.asks) asks.set(i.asks.type + ' ' + i.asks.value, i.asks);
+  for (const i of items) for (const a of [i.asks, i.also]) if (a) asks.set(a.type + ' ' + a.value, a);
   return { items, duplicates, asks: [...asks.values()] };
 }
 
@@ -147,7 +149,9 @@ function decide(c: Shape, key: string, choices: Choices, rules: Rules): Item {
   if (isPrivate) note = trim ? `Looks like a private link. Only ${host} is looked up` : 'The full link will be sent to outside sources';
   else if (DNS.includes(c.value)) note = 'Public DNS server. Check before blocking it';
   const skipped = choices.flip?.[key] ? !c.skip : !!c.skip;
-  return { ...base, note, isPrivate, skipped, asks: skipped ? null : asks };
+  const whole = c.type === 'Email' && !rules.blocked('Email');
+  if (whole) note = 'Its domain is looked up, and the full address goes to Have I Been Pwned';
+  return { ...base, note, isPrivate, skipped, asks: skipped ? null : asks, ...(whole && !skipped ? { also: { type: c.type, value: c.value } } : {}) };
 }
 
 /** Cleans an entry for the never look up list. Returns null if it is not something that can be held. */

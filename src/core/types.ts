@@ -11,6 +11,7 @@ export type Status = 'Flagged' | 'Not flagged' | 'No record' | 'Info' | 'No answ
 export type ScannerKind = 'Malicious' | 'Suspicious' | 'Clean' | 'No opinion';
 export interface Scanner { name: string; kind: ScannerKind; result: string }
 
+export interface Related { value: string; how: string }
 export interface Answer {
   status: Status;
   /** The source's own measure, such as "11 of 94 scanners". */
@@ -22,16 +23,23 @@ export interface Answer {
   strong?: boolean;
   /** The page for this indicator on the source's own site. */
   link?: string;
+  /** Other indicators this answer mentions. A connection is a lead, not a verdict. */
+  related?: Related[];
   raw?: unknown;
 }
 
-export type KeyId = 'virustotal' | 'abuseipdb' | 'abusech';
+export type KeyId = 'virustotal' | 'abuseipdb' | 'abusech' | 'greynoise' | 'crowdsec' | 'opentip' | 'metadefender' | 'pulsedive' | 'webrisk'
+  | 'hybrid' | 'triage' | 'vulncheck' | 'chainabuse' | 'otx' | 'urlscan' | 'censys' | 'ipinfo' | 'hibp' | 'github' | 'nvd';
 
 export interface Source {
   id: string;
   name: string;
   /** Sources without a key are always on. */
   key?: KeyId;
+  /** Works without its key too, only slower. */
+  optional?: boolean;
+  /** The pace without a key. */
+  perMinute?: number;
   types: IocType[];
   /** Background sources describe an indicator and never judge it. */
   judges: boolean;

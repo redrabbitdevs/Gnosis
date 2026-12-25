@@ -21,7 +21,9 @@ test('recognizes each type', () => {
 });
 
 test('cleans, splits and removes duplicates', () => {
-  const r = parse('hxxp://evil[.]example/a.zip, (203.0.113[.]47)\n203.0.113.47; "evil[dot]example" bob[at]mail.example', {}, open);
+  const noEmail = { ...open, blocked: (t: string) => (t === 'Email' ? 'no key' : '') };
+  assert.deepEqual(parse('bob@mail.example', {}, open).asks.map((a) => a.value), ['mail.example', 'bob@mail.example']);
+  const r = parse('hxxp://evil[.]example/a.zip, (203.0.113[.]47)\n203.0.113.47; "evil[dot]example" bob[at]mail.example', {}, noEmail);
   assert.deepEqual(r.asks.map((a) => a.value), ['http://evil.example/a.zip', '203.0.113.47', 'evil.example', 'mail.example']);
   assert.equal(r.duplicates, 1);
 });
@@ -65,9 +67,10 @@ test('look-alikes can be switched, and prefixes win', () => {
 
 test('says why a type cannot be looked up', () => {
   assert.equal(blocked('CVE', []), '');
-  assert.match(blocked('Domain', []), /^Add a key for abuse\.ch or VirusTotal/);
+  assert.match(blocked('URL', []), /^Add a key for abuse\.ch, VirusTotal or another source to/);
   assert.equal(blocked('Domain', ['abusech']), '');
-  assert.match(blocked('Wallet', ['virustotal']), /no source covers it yet/);
+  assert.match(blocked('Wallet', ['virustotal']), /^Add a key for Chainabuse to/);
+  assert.match(blocked('Email', ['virustotal']), /Have I Been Pwned/);
   assert.equal(hostOf('ftp://A.example:21/x'), 'a.example');
 });
 
