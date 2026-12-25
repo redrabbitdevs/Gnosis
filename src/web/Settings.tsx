@@ -2,6 +2,7 @@ import { useRef, useState, type FormEvent } from 'react';
 import type { Config } from '../core/api.ts';
 import { addHold, dropHold, PAGES } from './data.ts';
 import { useMe } from './me.ts';
+import { Safety } from './Safety.tsx';
 import { Failed, plural } from './ui.tsx';
 
 export function Settings({ config, onConfig }: { config: Config; onConfig: (c: Config) => void }) {
@@ -37,6 +38,7 @@ export function Settings({ config, onConfig }: { config: Config; onConfig: (c: C
           <li key={h.value}><span className="what"><span className="mono">{h.value}</span>{h.why && <span className="small soft">{h.why}</span>}</span>{admin && <button type="button" className="link quiet" style={{ marginRight: 0 }} aria-label={'Remove ' + h.value} onClick={() => drop(h.value)}>Remove</button>}</li>
         ))}</ul>}
       </section>
+      {!PAGES && <Safety />}
     </>
   );
 }

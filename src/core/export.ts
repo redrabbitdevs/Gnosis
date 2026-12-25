@@ -12,6 +12,8 @@ export interface ExportRow extends Ioc {
   answered: number;
   evidence: { source: string; summary: string }[];
   team: TeamVerdict | null;
+  /** Known-safe lists it is on. */
+  care: string[];
   note: string;
   tags: string[];
   saved: number;
@@ -40,7 +42,7 @@ export function build(format: Format, rows: ExportRow[], o: Options): string {
     title: o.title, tlp: o.tlp, exported: new Date(o.now).toISOString(),
     indicators: rows.map((r) => ({
       indicator: show(r), type: r.type, verdict: r.verdict, why: r.why, flagged_by: r.flagged, sources_that_judge: r.answered,
-      team_verdict: r.team && { verdict: r.team.verdict, reason: r.team.why, date: day(r.team.at) },
+      team_verdict: r.team && { verdict: r.team.verdict, reason: r.team.why, date: day(r.team.at) }, caution: r.care,
       ...(o.evidence ? { evidence: r.evidence } : {}), ...(o.notes ? { note: r.note, tags: r.tags } : {}), saved: day(r.saved), checked: day(r.checked),
     })),
   }, null, 2);
@@ -48,6 +50,7 @@ export function build(format: Format, rows: ExportRow[], o: Options): string {
   for (const r of rows) {
     lines.push('', `${r.verdict.toUpperCase()}  ${show(r)}`, `  ${r.type}. ${r.flagged} of ${r.answered} sources flag it. Checked ${day(r.checked)}`, `  Why: ${r.why}`);
     if (r.team) lines.push(`  Team verdict: ${r.team.verdict}. ${r.team.why}`);
+    if (r.care.length) lines.push(`  Check before blocking: ${r.care.join(', ')}`);
     if (o.evidence) for (const e of r.evidence) lines.push(`  - ${e.source}: ${e.summary}`);
     if (o.notes && r.note) lines.push('  Note: ' + r.note.replace(/\n/g, '\n    '));
     if (o.notes && r.tags.length) lines.push('  Tags: ' + r.tags.join(', '));
@@ -58,9 +61,9 @@ export function build(format: Format, rows: ExportRow[], o: Options): string {
 function csv(rows: ExportRow[], o: Options, show: (r: ExportRow) => string): string {
   // a cell that starts like a formula would run when a spreadsheet opens it
   const cell = (v: unknown) => { const s = String(v); return '"' + (/^[=+\-@\t\r]/.test(s) ? "'" + s : s).replace(/"/g, '""') + '"'; };
-  const head = ['indicator', 'type', 'verdict', 'flagged_by', 'sources_that_judge', 'why', 'team_verdict', ...(o.evidence ? ['evidence'] : []), ...(o.notes ? ['note', 'tags'] : []), 'saved', 'checked', 'tlp'];
+  const head = ['indicator', 'type', 'verdict', 'flagged_by', 'sources_that_judge', 'why', 'team_verdict', 'caution', ...(o.evidence ? ['evidence'] : []), ...(o.notes ? ['note', 'tags'] : []), 'saved', 'checked', 'tlp'];
   return [head.join(','), ...rows.map((r) => [
-    show(r), r.type, r.verdict, r.flagged, r.answered, r.why, r.team ? `${r.team.verdict}: ${r.team.why}` : '',
+    show(r), r.type, r.verdict, r.flagged, r.answered, r.why, r.team ? `${r.team.verdict}: ${r.team.why}` : '', r.care.join('; '),
     ...(o.evidence ? [r.evidence.map((e) => `${e.source}: ${e.summary}`).join('; ')] : []), ...(o.notes ? [r.note, r.tags.join('; ')] : []),
     day(r.saved), day(r.checked), o.tlp ?? '',
   ].map(cell).join(','))].join('\r\n') + '\r\n';

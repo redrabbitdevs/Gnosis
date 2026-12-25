@@ -28,7 +28,7 @@ Or with Docker:
 docker compose up --build
 ```
 
-**There is no sign-in yet.** Gnosis only answers on your own computer by default. Do not open it to a network: anyone who can reach it can use your keys.
+Gnosis only answers on your own computer by default. Before opening it to a network, read [Using it as a team](#using-it-as-a-team).
 
 ## Sources
 
@@ -73,6 +73,8 @@ Saving keeps a full copy of each verdict: the reason, the rule, every source's a
 
 - **Team verdict** marks an indicator as confirmed malicious or a false positive, with a reason. It never changes the sources' verdict.
 - **Sharing labels** follow [TLP 2.0](https://www.first.org/tlp/) and go into every export.
+- **Automatic rechecks** run overnight, every day or week, with the owner's keys. Changes appear at the top of Saved, and can be sent to Slack or Teams. TLP:RED collections are never named in a message.
+- **Known-safe warnings** add a caution to public DNS servers, popular sites, cloud and CDN addresses, research scanners and more. The lists come from [MISP](https://github.com/MISP/misp-warninglists) and are copied once a week, so checking against them sends nothing out.
 - **Export** writes text, CSV, JSON or STIX 2.1. STIX holds only bad indicators and leaves out false positives.
 
 ## Using it as a team
