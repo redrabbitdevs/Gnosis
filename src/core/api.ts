@@ -1,4 +1,4 @@
-import type { Answer, Ioc, KeyId, Verdict } from './types.ts';
+import type { Answer, Ioc, IocType, KeyId, Verdict } from './types.ts';
 import type { Tlp } from './tlp.ts';
 
 /** What the local server sends to the screens. */
@@ -44,6 +44,10 @@ export interface Row extends Ioc {
 /** `held` means it is on the never look up list. */
 export interface Link extends Ioc { how: string; by: string[]; verdict: Verdict | null; held: boolean }
 export interface LinksView extends Ioc { tlp: Tlp | null; links: Link[] }
+/** `held` ones are never looked up. */
+export interface Node { key: string; type: IocType | 'Malware'; value: string; kind: 'saved' | 'found' | 'malware'; verdict: Verdict | null; held: boolean }
+export interface Edge { from: string; to: string; how: string; by: string[] }
+export interface GraphView { name: string; tlp: Tlp | null; /** Most connected first. */ nodes: Node[]; edges: Edge[]; /** Saved indicators that nothing connects. */ alone: number; /** Not sent because there are too many. */ left: number }
 export interface LookupView { id: string; at: number; tlp: Tlp | null; now: number; waiting: number; total: number; rows: Row[] }
 export interface HistoryRow { id: string; at: number; count: number; first: string; tally: Partial<Record<Verdict, number>>; hits: { value: string; verdict: Verdict }[] }
 

@@ -1,5 +1,5 @@
 import type { Answer, Ioc, Source } from '../types.ts';
-import { count, day, facts, getJson, known, list } from './http.ts';
+import { count, day, facts, getJson, known, list, malware } from './http.ts';
 
 const NONE: Answer = { status: 'No record', summary: 'Nothing known' };
 const enc = encodeURIComponent;
@@ -10,7 +10,7 @@ export function readOtx(ioc: Ioc, b: any): Answer {
   const n = Number(b?.pulse_info?.count ?? p.length);
   if (!n) return { ...NONE, summary: 'In no reports', raw: b };
   return info({
-    summary: `In ${count(n, 'report')}`, note: 'Anyone can write a report there, so this is a lead and not a verdict.',
+    summary: `In ${count(n, 'report')}`, note: 'Anyone can write a report there, so this is a lead and not a verdict.', malware: malware(p.flatMap((x) => (x.malware_families ?? []).map((m: any) => m.display_name ?? m))),
     facts: facts(['Reports', list(p.map((x) => x.name), 3)], ['Malware', list(p.flatMap((x) => (x.malware_families ?? []).map((m: any) => m.display_name ?? m)))], ['Groups', list(p.map((x) => x.adversary))], ['Network owner', b.asn], ['Country', b.country_name]),
     link: `https://otx.alienvault.com/indicator/${otxType(ioc)}/${enc(ioc.value)}`, raw: { ...b, pulse_info: { count: n, pulses: p.slice(0, 10) } },
   });

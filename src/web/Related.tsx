@@ -5,6 +5,7 @@ import { Failed, Pill, plural } from './ui.tsx';
 
 // an MD5 and an imphash look alike, so the type goes along
 const PREFIX: Record<string, string> = { imphash: 'imphash:', Certificate: 'cert:', MD5: 'md5:', 'SHA-256': 'sha256:' };
+export const typed = (x: { type: string; value: string }) => (PREFIX[x.type] ?? '') + x.value;
 
 /** What the answers for one indicator mention. Nothing is asked until someone chooses it. */
 export function Related({ id, pos }: { id: string; pos: string }) {
@@ -26,12 +27,12 @@ export function Related({ id, pos }: { id: string; pos: string }) {
         <button type="button" className="btn cta" disabled={busy || !picked.length} onClick={go}>{picked.length ? `Look up ${picked.length}` : 'Look up'}</button></div>
       {error && <Failed text={error} />}
       {!data.links.length ? <p className="soft">The answers mention nothing else.</p> : <>
-        {open.length > 1 && <div className="row"><button type="button" className="btn" onClick={() => setPicked(all ? [] : open.map((l) => (PREFIX[l.type] ?? '') + l.value))}>{all ? 'Select none' : 'Select all'}</button><span role="status" className="soft">{plural(picked.length, 'indicator')} selected</span></div>}
+        {open.length > 1 && <div className="row"><button type="button" className="btn" onClick={() => setPicked(all ? [] : open.map(typed))}>{all ? 'Select none' : 'Select all'}</button><span role="status" className="soft">{plural(picked.length, 'indicator')} selected</span></div>}
         <div className="panel tpanel">
           <table role="table">
             <thead role="rowgroup"><tr role="row">{[['Indicator', 44], ['Connection', 22], ['Found by', 18], ['Last verdict', 16]].map(([h, w]) => <th key={h} role="columnheader" scope="col" style={{ width: w + '%' }}>{h}</th>)}</tr></thead>
             <tbody role="rowgroup">{data.links.map((l) => {
-              const text = (PREFIX[l.type] ?? '') + l.value;
+              const text = typed(l);
               return (
                 <tr role="row" key={l.type + l.value}>
                   <th role="rowheader" scope="row"><label className="tick" style={{ padding: 0 }}><input type="checkbox" disabled={l.held} checked={picked.includes(text)} onChange={() => setPicked(picked.includes(text) ? picked.filter((x) => x !== text) : [...picked, text])} /><span><span className="mono" style={{ overflowWrap: 'anywhere' }}>{l.value}</span><small>{l.held ? 'On your never look up list' : l.type}</small></span></label></th>

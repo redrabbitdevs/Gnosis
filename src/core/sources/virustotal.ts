@@ -1,5 +1,5 @@
 import type { Answer, Ioc, Scanner, ScannerKind, Source } from '../types.ts';
-import { day, facts, getJson } from './http.ts';
+import { day, facts, getJson, malware } from './http.ts';
 
 const API = 'https://www.virustotal.com/api/v3/';
 const FLAG_AT = 5;
@@ -33,6 +33,7 @@ export function readVirusTotal(ioc: Ioc, body: any): Answer {
     status: bad >= FLAG_AT ? 'Flagged' : 'Not flagged',
     strong: bad >= STRONG_AT,
     summary: `${bad} of ${total} scanners`,
+    malware: bad >= FLAG_AT ? malware(a.popular_threat_classification?.popular_threat_name?.[0]?.value) : undefined,
     note: scanned && `VirusTotal last scanned it on ${scanned}.`,
     facts: facts(
       ['Name', a.meaningful_name], ['File type', a.type_description], ['Threat', a.popular_threat_classification?.suggested_threat_label],

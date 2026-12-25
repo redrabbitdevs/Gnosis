@@ -18,6 +18,7 @@ import { History } from './History.tsx';
 import { Saved } from './Saved.tsx';
 import { Collection } from './Collection.tsx';
 import { Related } from './Related.tsx';
+import { Graph } from './Graph.tsx';
 import { Export } from './Export.tsx';
 import { Types } from './Types.tsx';
 import { Keys } from './Keys.tsx';
@@ -57,7 +58,7 @@ function App() {
   }, []);
   const role = session?.on ? session.me?.role ?? 'Viewer' : 'Admin';
   const nav = NAV.filter(([p]) => (role !== 'Viewer' || ['saved', 'types'].includes(p)) && (p !== 'team' || role === 'Admin'));
-  const inside: Record<string, [string, string]> = { lookup: ['', 'Results'], related: ['', 'Related indicators'], collection: ['saved', 'Collection'], export: [id === 'lookup' ? '' : 'saved', 'Export'], account: ['account', 'Your account'] };
+  const inside: Record<string, [string, string]> = { lookup: ['', 'Results'], related: ['', 'Related indicators'], collection: ['saved', 'Collection'], graph: ['saved', 'Connections'], export: [id === 'lookup' ? '' : 'saved', 'Export'], account: ['account', 'Your account'] };
   const sub = page === 'connect' && PAGES ? ['keys', 'API keys'] : page === 'report' && role !== 'Viewer' ? ['', 'Pull from a report'] : page === 'account' && !session?.on ? undefined : inside[page];
   const at = sub ? sub[0] : nav.some(([p]) => p === page) ? page : nav[0][0];
   const title = sub ? sub[1] : nav.find(([p]) => p === at)![1];
@@ -71,7 +72,7 @@ function App() {
         <span className="brand"><svg width="26" height="26" viewBox="0 0 26 26" fill="none" stroke="#00F0FF" strokeWidth="2" aria-hidden="true"><path d="M2 8V2h6M18 2h6v6M24 18v6h-6M8 24H2v-6" /><circle cx="13" cy="13" r="4.5" /><path d="M13 6v2.5M13 17.5V20M6 13h2.5M17.5 13H20" /></svg>Gnosis</span>
         {!gate && session && <nav aria-label="Main">{nav.map(([p, label]) => <a key={p} href={'#/' + p} aria-current={p === at ? 'page' : undefined}>{label}</a>)}{session.me && <a href="#/account" aria-current={at === 'account' ? 'page' : undefined} aria-label={'Your account, ' + session.me.name}>{session.me.name}</a>}</nav>}
       </header>
-      <main id="main" ref={main} tabIndex={-1} className={sub && ['lookup', 'collection'].includes(page) && !gate ? 'wide' : ''}>
+      <main id="main" ref={main} tabIndex={-1} className={sub && ['lookup', 'collection', 'graph'].includes(page) && !gate ? 'wide' : ''}>
         {gate ? <SignIn key={page + id} session={session} token={page === 'join' ? id : undefined} problem={page === 'sign-in' ? decodeURIComponent(id ?? '') : undefined} onDone={enter} />
           : !config || !session ? <><h1>{title}</h1>{error ? <Failed text={error} /> : <p role="status">Loading</p>}</>
           : page === 'connect' && sub ? <Keys config={config} onConfig={setConfig} connect={[decodeURIComponent(id ?? ''), decodeURIComponent(more ?? '')]} />
@@ -79,6 +80,7 @@ function App() {
           : page === 'account' && sub ? <Account session={session} reload={load} />
           : sub && page === 'lookup' ? <Results key={id} id={id} />
           : sub && page === 'related' ? <Related key={id + more} id={id} pos={more} />
+          : sub && page === 'graph' ? <Graph key={id} id={id} />
           : sub && page === 'collection' ? <Collection key={id} id={id} />
           : sub ? <Export key={more} from={id === 'lookup' ? 'lookup' : 'collection'} id={more} />
           : at === 'saved' ? <Saved />
