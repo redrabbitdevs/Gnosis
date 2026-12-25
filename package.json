@@ -18,6 +18,7 @@
     "@fontsource/chakra-petch": "^5.3.1",
     "@fontsource/geist": "^5.3.1",
     "@fontsource/geist-mono": "^5.3.1",
+    "@sqlite.org/sqlite-wasm": "^3.55.0-build1",
     "fflate": "^0.8.4",
     "pdfjs-dist": "^6.5.438",
     "postal-mime": "^4.3.0",

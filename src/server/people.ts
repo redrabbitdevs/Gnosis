@@ -2,7 +2,6 @@ import { createHash, randomBytes, randomUUID, scrypt, timingSafeEqual } from 'no
 import type { Activity, Invite, Me, Person, Role, TeamSettings } from '../core/api.ts';
 import type { Store } from './store.ts';
 
-export const ROLES: Role[] = ['Admin', 'Member', 'Viewer'];
 const DAY = 86400_000;
 const IDLE = 7 * DAY;
 const LONGEST = 30 * DAY;
@@ -18,8 +17,6 @@ CREATE TABLE IF NOT EXISTS setting (name TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS activity (id INTEGER PRIMARY KEY, at INTEGER NOT NULL, person TEXT NOT NULL, what TEXT NOT NULL);
 `;
 
-/** Until someone creates the first account there is one person, who may do everything. */
-export const ALONE: Me = { id: 'me', name: '', email: '', role: 'Admin', password: false, sso: false };
 
 const hash = (token: string) => createHash('sha256').update(token).digest('hex');
 const token = () => randomBytes(32).toString('base64url');
@@ -167,7 +164,7 @@ export class People {
   }
   /** The one admin who can still use a password while passwords are off. */
   emergency(): string { return this.setting('only'); }
-  setSecret(v: string) { this.set('clientSecret', v ? this.store.lock(v, 'clientSecret').toString('base64') : ''); }
+  setSecret(v: string) { this.set('clientSecret', v ? Buffer.from(this.store.lock(v, 'clientSecret')).toString('base64') : ''); }
   secret(): string { const v = this.setting('clientSecret'); return v ? this.store.unlock(Buffer.from(v, 'base64'), 'clientSecret') : ''; }
 
   // ---- what happened. Never holds keys, passwords or indicators

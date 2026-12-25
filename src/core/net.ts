@@ -35,6 +35,8 @@ export function span(s: string): Span | null {
   return { v: width === 32 ? 4 : 6, lo, hi: lo + size - 1n };
 }
 
+/** True when range a holds all of range b. */
+export const covers = (a: string, b: string) => { const x = span(a); const y = span(b); return !!x && !!y && x.v === y.v && x.lo <= y.lo && y.hi <= x.hi; };
 export const overlaps = (a: Span, b: Span) => a.v === b.v && a.lo <= b.hi && b.lo <= a.hi;
 
 // private, loopback, link-local, carrier, benchmark-free multicast and reserved space: no outside source knows these

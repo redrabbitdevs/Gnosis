@@ -2,7 +2,7 @@ import type { Alert, AlertSettings, Watch } from '../core/api.ts';
 import { SERIOUS } from '../core/verdict.ts';
 import { defang } from '../core/export.ts';
 import type { Ioc, Verdict } from '../core/types.ts';
-import type { Store } from './store.ts';
+import type { Records as Store } from './records.ts';
 
 const DAY = 86400_000;
 interface Changed { ioc: Ioc; was: Verdict; now: Verdict }
@@ -75,11 +75,11 @@ export class Watcher {
     const hook = this.hook();
     return { host: hook ? new URL(hook).hostname : '', quiet: this.setting('alertQuiet') !== 'no' };
   }
-  private hook(): string { const v = this.setting('alertHook'); return v ? this.store.unlock(Buffer.from(v, 'base64'), 'alertHook') : ''; }
+  private hook(): string { const v = this.setting('alertHook'); return v ? this.store.unlock(Uint8Array.from(atob(v), (c) => c.charCodeAt(0)), 'alertHook') : ''; }
   /** The address is a secret: anyone who has it can post to the channel. */
   configure(hook: string | undefined, quiet: boolean) {
     const put = this.db.prepare('INSERT INTO setting VALUES (?, ?) ON CONFLICT DO UPDATE SET value = excluded.value');
-    if (hook !== undefined) put.run('alertHook', hook ? this.store.lock(hook, 'alertHook').toString('base64') : '');
+    if (hook !== undefined) put.run('alertHook', hook ? btoa(String.fromCharCode(...this.store.lock(hook, 'alertHook'))) : '');
     put.run('alertQuiet', quiet ? 'yes' : 'no');
   }
   private async tell(lookup: string, collection: string) {

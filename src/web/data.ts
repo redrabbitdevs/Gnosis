@@ -1,12 +1,24 @@
 import type { Config } from '../core/api.ts';
-import { holdEntry } from '../core/detect.ts';
-import { KEYS } from '../core/sources/index.ts';
 import type { KeyId } from '../core/types.ts';
 
-/** The GitHub Pages build identifies indicators only. Lookups there wait for the helper. */
+/** The GitHub Pages build has no server. It keeps everything in the browser and asks through a helper. */
 export const PAGES = import.meta.env.MODE === 'pages';
 
+const waiting = new Map<number, [(out: any) => void, (e: Error) => void]>();
+let backend: Worker | null = null;
+let count = 0;
+function local<T>(method: string, path: string, body?: unknown): Promise<T> {
+  if (!backend) {
+    backend = new Worker(new URL('./backend.ts', import.meta.url), { type: 'module' });
+    backend.onmessage = ({ data }) => { const w = waiting.get(data.n); waiting.delete(data.n); if (data.error) w?.[1](new Error(data.error)); else w?.[0](data.out); };
+    backend.onerror = () => { for (const [, no] of waiting.values()) no(new Error('This browser could not start Gnosis. Update it, or try another one.')); waiting.clear(); };
+    navigator.storage?.persist?.();
+  }
+  return new Promise((ok, no) => { waiting.set(++count, [ok, no]); backend!.postMessage({ n: count, method, path, body }); });
+}
+
 export async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
+  if (PAGES) return local(method, path, body);
   let r: Response;
   try {
     r = await fetch('/api/' + path, { method, headers: body === undefined ? undefined : { 'Content-Type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) });
@@ -20,21 +32,11 @@ export async function call<T>(method: string, path: string, body?: unknown): Pro
   return out as T;
 }
 
-const HOLD = 'gnosis.hold';
-const NO_KEYS = Object.fromEntries(Object.keys(KEYS).map((k) => [k, { shared: null, mine: null }])) as Config['keys'];
-function local(): Config {
-  try { return { keys: NO_KEYS, hold: JSON.parse(localStorage.getItem(HOLD) ?? '[]') }; } catch { return { keys: NO_KEYS, hold: [] }; }
-}
-const keep = (hold: Config['hold']): Config => { localStorage.setItem(HOLD, JSON.stringify(hold)); return local(); };
-
-export const getConfig = async (): Promise<Config> => PAGES ? local() : call('GET', 'config');
-export async function addHold(text: string, why: string): Promise<Config> {
-  const value = holdEntry(text);
-  if (!value) throw new Error('Enter a domain, address, range or exact value.');
-  return PAGES ? keep([{ value, why: why.trim(), at: Date.now() }, ...local().hold.filter((h) => h.value !== value)]) : call('POST', 'hold', { value: text, why });
-}
-export const dropHold = async (value: string): Promise<Config> =>
-  PAGES ? keep(local().hold.filter((h) => h.value !== value)) : call('DELETE', 'hold?value=' + encodeURIComponent(value));
+export const getConfig = (): Promise<Config> => call('GET', 'config');
+export const addHold = (value: string, why: string): Promise<Config> => call('POST', 'hold', { value, why });
+export const dropHold = (value: string): Promise<Config> => call('DELETE', 'hold?value=' + encodeURIComponent(value));
+/** Without a helper, the Pages version recognizes and cleans indicators but cannot look them up. */
+export const offline = (c: Config) => PAGES && !c.helper;
 
 export const haveKeys = (c: Config): KeyId[] => (Object.keys(c.keys) as KeyId[]).filter((k) => c.keys[k].shared || c.keys[k].mine);
 

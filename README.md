@@ -122,9 +122,40 @@ To back up, stop Gnosis and copy the whole data folder. Without `secret.key`, sa
 
 ## GitHub Pages version
 
-`npm run build:pages` makes a static version that recognizes and cleans indicators in the browser and sends nothing. Looking them up from there needs a helper, which is not built yet.
+`npm run build:pages` makes a version without a server. Lookups, collections and settings stay in the visitor's browser. It has no accounts or sharing, sends no messages, and rechecks only while it is open.
 
-To put it online, choose **GitHub Actions** as the source under Settings, Pages, then run the **Pages** workflow by hand. The site is public unless your GitHub plan allows private Pages.
+To put it online, choose **GitHub Actions** as the source under Settings, Pages, then run the **Pages** workflow by hand. The site is public unless your GitHub plan allows private Pages, but on its own it only recognizes and cleans indicators.
+
+To look things up from it, it needs a helper, because most sources refuse questions that come straight from a browser. The helper is a small Cloudflare Worker that runs in your own account. It keeps no records.
+
+1. In `helper/wrangler.jsonc`, set `ORIGIN` to your Pages address without the path, such as `https://your-name.github.io`.
+2. Put it online:
+
+```bash
+npx wrangler deploy --config helper/wrangler.jsonc
+```
+
+3. Make an invite code, and keep a copy:
+
+```bash
+openssl rand -hex 24
+```
+
+4. Store it in the helper. To let in several groups, enter several codes separated by spaces, so you can remove one later:
+
+```bash
+npx wrangler secret put INVITE --config helper/wrangler.jsonc
+```
+
+5. Optionally add shared keys. The names are `KEY_` and one of `VIRUSTOTAL`, `ABUSEIPDB`, `ABUSECH`, `OPENTIP`, `METADEFENDER`, `GREYNOISE`, `PULSEDIVE`, `CROWDSEC`, `WEBRISK`, `HYBRID`, `TRIAGE`, `VULNCHECK`, `CHAINABUSE`, `OTX`, `URLSCAN`, `CENSYS`, `IPINFO`, `HIBP`, `GITHUB` or `NVD`:
+
+```bash
+npx wrangler secret put KEY_VIRUSTOTAL --config helper/wrangler.jsonc
+```
+
+6. Send people `https://your-name.github.io/repository/#/connect/<helper address>/<invite code>`. Anyone with this link can use the shared keys.
+
+People can also add their own keys. Those are kept unencrypted in their browser, and pass through the helper with each question.
 
 ## Working on it
 
@@ -136,4 +167,4 @@ npm run dev
 npm test
 ```
 
-`src/core` holds everything both versions share: identification, sources and verdict rules. Each source is one file in `src/core/sources`. `src/server` is the local server, and `src/web` is the screens.
+`src/core` holds everything both versions share: identification, sources and verdict rules. Each source is one file in `src/core/sources`. `src/server` is the local server, and most of it also runs in the browser for the Pages version. `helper` is the Cloudflare Worker, and `src/web` is the screens.

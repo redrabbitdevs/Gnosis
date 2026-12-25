@@ -1,0 +1,11 @@
+{
+  // the helper for the GitHub Pages version. See "GitHub Pages version" in the README
+  "name": "gnosis-helper",
+  "main": "worker.ts",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "vars": {
+    // the address of your Pages site, without a path, such as https://your-name.github.io
+    "ORIGIN": ""
+  }
+}

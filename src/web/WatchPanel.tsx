@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import type { CollectionView } from '../core/api.ts';
-import { date } from './data.ts';
+import { date, PAGES } from './data.ts';
 import { plural } from './ui.tsx';
 
 /** Whether a collection is checked by itself, and how often. */
@@ -16,7 +16,7 @@ export function WatchPanel({ data, set }: { data: CollectionView; set: (w: { day
   }
   return (
     <section className="box stack" aria-label="Automatic rechecks" style={{ gap: 12 }}>
-      <div className="between"><p><b>Automatic rechecks</b> <span className="soft">{w ? `${w.days === 1 ? 'Every day' : 'Every week'} until ${date(w.until)}. Next on ${date(w.next)}, overnight.` : 'Off. Checked only when someone asks.'}</span></p>
+      <div className="between"><p><b>Automatic rechecks</b> <span className="soft">{w ? `${w.days === 1 ? 'Every day' : 'Every week'} until ${date(w.until)}. Next on ${date(w.next)}, ${PAGES ? 'the next time Gnosis is open' : 'overnight'}.` : 'Off. Checked only when someone asks.'}</span></p>
         {owner && <button type="button" className="btn" aria-expanded={open} aria-label={open ? 'Close automatic rechecks' : 'Change automatic rechecks'} onClick={() => setOpen(!open)}>{open ? 'Close' : 'Change'}</button>}</div>
       {w?.note && <p className="small" style={{ color: 'var(--care)' }}>The last one did not run. {w.note}</p>}
       {open && <form className="stack" onSubmit={save}>
