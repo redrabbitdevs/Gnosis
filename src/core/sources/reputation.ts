@@ -1,5 +1,5 @@
 import type { Answer, Ioc, Source } from '../types.ts';
-import { count, day, facts, getJson, known, list, malware } from './http.ts';
+import { count, day, facts, getJson, known, list, malware, when } from './http.ts';
 
 const NONE: Answer = { status: 'No record', summary: 'Nothing reported' };
 const enc = encodeURIComponent;
@@ -63,7 +63,7 @@ export function readPulsedive(_: Ioc, b: any): Answer {
   if (/^(unknown|retired)$/.test(risk)) return { ...NONE, summary: risk === 'retired' ? 'Retired, no longer judged' : 'Known, but not judged', raw: b };
   if (!/^(none|low|medium|high|critical)$/.test(risk)) return odd(risk, b);
   return {
-    status: /^(medium|high|critical)$/.test(risk) ? 'Flagged' : 'Not flagged', weak: risk === 'medium' || undefined, summary: risk === 'none' ? 'No risk found' : risk[0].toUpperCase() + risk.slice(1) + ' risk',
+    status: /^(medium|high|critical)$/.test(risk) ? 'Flagged' : 'Not flagged', weak: risk === 'medium' || undefined, seen: when(b.stamp_seen), summary: risk === 'none' ? 'No risk found' : risk[0].toUpperCase() + risk.slice(1) + ' risk',
     facts: facts(['Threats', list((b.threats ?? []).map((t: any) => t.name))], ['Reasons', list((b.riskfactors ?? []).map((r: any) => r.description))], ['Last seen', day(b.stamp_seen)]),
     link: Number.isInteger(+b.iid) ? 'https://pulsedive.com/indicator/?iid=' + Number(b.iid) : undefined, raw: b,
   };
@@ -81,7 +81,7 @@ export function readGreyNoise(ioc: Ioc, b: any): Answer {
     const c = String(scan.classification || 'unknown');
     return {
       status: c === 'malicious' || c === 'suspicious' ? 'Flagged' : 'Not flagged',
-      summary: ({ malicious: 'Malicious scanner', suspicious: 'Suspicious scanner', benign: 'Harmless scanner' } as Record<string, string>)[c] ?? 'Scans the internet, purpose unknown',
+      seen: when(scan.last_seen), summary: ({ malicious: 'Malicious scanner', suspicious: 'Suspicious scanner', benign: 'Harmless scanner' } as Record<string, string>)[c] ?? 'Scans the internet, purpose unknown',
       facts: facts(['Who', scan.actor && scan.actor !== 'unknown' ? scan.actor : ''], ['Seen doing', list((scan.tags ?? []).map((t: any) => t.name))], ['Last seen', day(scan.last_seen)], ['Network owner', scan.metadata?.organization]), link, raw: b,
     };
   }
@@ -100,7 +100,7 @@ export function readCrowdSec(ioc: Ioc, b: any): Answer {
   if (!/^(malicious|suspicious|safe|known)$/.test(r)) return odd(r, b);
   return {
     status: r === 'malicious' || r === 'suspicious' ? 'Flagged' : 'Not flagged',
-    summary: ({ malicious: 'Malicious', suspicious: 'Suspicious', safe: 'Safe', known: 'Reported, not judged' } as Record<string, string>)[r] ?? r,
+    summary: ({ malicious: 'Malicious', suspicious: 'Suspicious', safe: 'Safe', known: 'Reported, not judged' } as Record<string, string>)[r] ?? r, seen: when(b.history?.last_seen),
     facts: facts(['Seen doing', list((b.behaviors ?? []).map((x: any) => x.label))], ['Known as', list([...(b.classifications?.classifications ?? []), ...(b.classifications?.false_positives ?? [])].map((x: any) => x.label))], ['Last seen', day(b.history?.last_seen)], ['Network owner', b.as_name], ['Country', b.location?.country]), link, raw: b,
   };
 }

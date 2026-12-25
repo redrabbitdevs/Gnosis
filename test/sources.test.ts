@@ -111,9 +111,9 @@ test('limits without a key are not blamed on a key', async () => {
 test('a described CVE gets no verdict from the description', () => {
   const info: Answer = { status: 'Info', summary: 'Critical severity' };
   const none: Answer = { status: 'No record', summary: '' };
-  assert.equal(judge([{ source: 'kev', answer: none }, { source: 'github', answer: info }]).verdict, 'Unknown');
-  assert.equal(judge([{ source: 'kev', answer: none }, { source: 'vulncheck', answer: { status: 'Flagged', strong: true, summary: 'x' } }]).verdict, 'Exploited');
+  assert.equal(judge({ type: 'IPv4', value: '203.0.113.1' }, [{ source: 'kev', answer: none }, { source: 'github', answer: info }]).ruling.verdict, 'Unknown');
+  assert.equal(judge({ type: 'IPv4', value: '203.0.113.1' }, [{ source: 'kev', answer: none }, { source: 'vulncheck', answer: { status: 'Flagged', strong: true, summary: 'x' } }]).ruling.verdict, 'Exploited');
   // the same advisory in two databases is one opinion
   const nf: Ioc = { type: 'Advisory', value: 'x' };
-  assert.equal(judge([{ source: 'osv', answer: { status: 'Not flagged', summary: '' } }, { source: 'github', answer: { status: 'Not flagged', summary: '' } }]).verdict, 'No detections', nf.type);
+  assert.equal(judge({ type: 'IPv4', value: '203.0.113.1' }, [{ source: 'osv', answer: { status: 'Not flagged', summary: '' } }, { source: 'github', answer: { status: 'Not flagged', summary: '' } }]).ruling.verdict, 'No detections', nf.type);
 });

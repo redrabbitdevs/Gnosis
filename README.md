@@ -92,6 +92,8 @@ Saving keeps a full copy of each verdict: the reason, the rule, every source's a
 - **Automatic rechecks** run overnight, every day or week, with the owner's keys. Changes appear at the top of Saved, and can be sent to Slack or Teams. TLP:RED collections are never named in a message.
 - **Known-safe warnings** add a caution to public DNS servers, popular sites, cloud and CDN addresses, research scanners and more. The lists come from [MISP](https://github.com/MISP/misp-warninglists) and are copied once a week, so checking against them sends nothing out.
 - **Cases.** Choose **Open a case** on a collection to give it a status, a lead, tasks and a timeline. Verdict changes, label changes and team verdicts appear on the timeline by themselves.
+- **Verdict rules**, under Settings, set how many sources must agree, how far each is trusted, how long reports count, and exceptions. Try a change on your saved indicators first. Every version is kept. The same page shows how often the rules agree with your team's verdicts.
+- **Source health**, under API keys, shows failures, speed, limits, reused answers and old saved answers for each source.
 - **Connections** draws how the indicators in a collection hang together: shared addresses, names, certificates and malware names, from the answers already saved. A table lists the same.
 - **Export** writes text, CSV, JSON or STIX 2.1, and an incident ticket or executive summary in Markdown. STIX holds only bad indicators and leaves out false positives.
 

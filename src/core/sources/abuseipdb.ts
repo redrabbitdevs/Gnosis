@@ -1,5 +1,5 @@
 import type { Answer, Ioc, Source } from '../types.ts';
-import { count, day, facts, getJson } from './http.ts';
+import { count, day, facts, getJson, when } from './http.ts';
 
 const FLAG_AT = 50;
 
@@ -13,7 +13,7 @@ export function readAbuseIpdb(ioc: Ioc, body: any): Answer {
     const bad = seen.filter((a) => a.abuseConfidenceScore >= FLAG_AT);
     return {
       status: bad.length ? 'Flagged' : 'Not flagged',
-      summary: bad.length ? `${count(bad.length, 'address', 'addresses')} flagged` : `Highest is ${worst}% confidence`,
+      summary: bad.length ? `${count(bad.length, 'address', 'addresses')} flagged` : `Highest is ${worst}% confidence`, score: worst,
       note: `${count(seen.length, 'address', 'addresses')} reported in the last 90 days.`,
       facts: facts(...bad.sort((a, b) => b.abuseConfidenceScore - a.abuseConfidenceScore).slice(0, 10).map((a): [string, unknown] => [a.ipAddress, `${a.abuseConfidenceScore}% confidence`])),
       raw: body,
@@ -22,7 +22,7 @@ export function readAbuseIpdb(ioc: Ioc, body: any): Answer {
   const score = Number(d.abuseConfidenceScore ?? 0);
   return {
     status: score >= FLAG_AT ? 'Flagged' : 'Not flagged',
-    summary: `${score}% confidence`,
+    summary: `${score}% confidence`, score, seen: when(d.lastReportedAt),
     note: d.totalReports ? `${count(d.totalReports, 'report')} in 90 days${d.lastReportedAt ? ', latest ' + day(d.lastReportedAt) : ''}.` : 'No reports in 90 days.',
     facts: facts(['Provider', d.isp], ['Use', d.usageType], ['Domain', d.domain], ['Country', d.countryCode], ['Tor', d.isTor ? 'Tor exit or relay' : ''], ['Allowlisted', d.isWhitelisted ? 'Yes, by AbuseIPDB' : '']),
     link: 'https://www.abuseipdb.com/check/' + encodeURIComponent(ioc.value),

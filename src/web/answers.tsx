@@ -17,8 +17,8 @@ export function SourceAnswer({ source, answer: a, verdict, now, scanners, again 
   return (
     <li className="src">
       <button type="button" className="drop" aria-expanded={open} onClick={() => setOpen(!open)}>
-        <span><span style={{ fontWeight: 500 }}>{title}</span><span className="small soft">{a.summary}</span>{a.reused && <span className="tiny mute">Answer from {ago(a.at, now)}</span>}</span>
-        <span className={`said ${a.status === 'Flagged' ? 'hit ' + tone(verdict) : ''}`}>{a.status}</span>
+        <span><span style={{ fontWeight: 500 }}>{title}</span><span className="small soft">{a.summary}</span>{a.aside && <span className="tiny" style={{ color: 'var(--care)' }}>{a.aside}</span>}{a.reused && <span className="tiny mute">Answer from {ago(a.at, now)}</span>}</span>
+        <span className={`said ${a.status === 'Flagged' ? 'hit ' + tone(verdict) : ''}`}>{a.aside && a.status === 'Info' ? 'Not counted' : a.status}</span>
         <Chevron open={open} />
       </button>
       {open && <div className="more">

@@ -1,5 +1,5 @@
 import { holdEntry, parse, refang, type Choices } from '../core/detect.ts';
-import { blocked, isKeyId, judge, KEYS, sourceById, SOURCES } from '../core/sources/index.ts';
+import { blocked, isKeyId, KEYS, sourceById, SOURCES } from '../core/sources/index.ts';
 import { isTlp, loosens } from '../core/tlp.ts';
 import { covers, heldBy } from '../core/net.ts';
 import { ROLES, STATUSES, type Config, type HistoryRow, type LookupView, type Me, type Role, type Row } from '../core/api.ts';
@@ -9,6 +9,9 @@ import type { Runner } from './runner.ts';
 import type { Safe } from './safe.ts';
 import type { Watcher } from './watch.ts';
 import { Cases } from './cases.ts';
+import { Health } from './health.ts';
+import { JUDGES, Policies } from './policy.ts';
+import { readPolicy } from '../core/policy.ts';
 import { graph, links, linksOf } from './graph.ts';
 
 // everything a signed-in person can ask for, whether it comes over http or from the same browser tab
@@ -31,14 +34,15 @@ export function view(store: Store, id: string, who: string): LookupView | null {
     total += replies.length;
     waiting += replies.filter((r) => !r.stored).length;
     const team = store.team(ioc);
-    const { verdict, why, top, flagged, answered } = judge(replies.map((r) => ({ source: r.source, answer: r.stored?.answer ?? null })));
+    const done = store.decide(ioc, replies.map((r) => ({ ...r, answer: r.stored?.answer ?? null })));
+    const { verdict, why, top, flagged, answered } = done.ruling;
     return {
       ...ioc, pos, verdict, why, top, flagged, answered, team, care: store.care(ioc), links: links(ioc, replies.map((r) => ({ source: r.source, answer: r.stored?.answer ?? null }))).length, savedIn: store.savedIn(ioc, who),
-      replies: replies.map(({ source, reused, stored }) => {
+      replies: done.replies.map(({ source, reused, stored, answer }) => {
         if (!stored) return { source, answer: null };
-        return { source, answer: slim(stored.answer, { id: stored.id, at: stored.at, reused }) };
+        return { source, answer: slim(answer!, { id: stored.id, at: stored.at, reused }) };
       }),
-      seen: store.earlier(ioc, l.at, who).map((e) => ({ lookup: e.person === who ? e.lookup : '', by: store.names().get(e.person) ?? '', at: e.at, verdict: judge(store.replies(e.lookup, e.pos)).verdict })),
+      seen: store.earlier(ioc, l.at, who).map((e) => ({ lookup: e.person === who ? e.lookup : '', by: store.names().get(e.person) ?? '', at: e.at, verdict: store.decide(ioc, store.replies(e.lookup, e.pos)).ruling.verdict })),
     };
   });
   return { id, at: l.at, tlp: l.tlp, now: Date.now(), waiting, total, rows };
@@ -48,7 +52,7 @@ function history(store: Store, text: string, who: string): HistoryRow[] {
   const q = refang(text.trim()).toLowerCase();
   return (q ? store.withText(who, q) : store.recent(who)).map((id) => {
     const l = store.read(id)!;
-    const ruled = l.items.map((i) => ({ value: i.ioc.value, verdict: judge(i.replies.map((r) => ({ source: r.source, answer: r.stored?.answer ?? null }))).verdict }));
+    const ruled = l.items.map((i) => ({ value: i.ioc.value, verdict: store.decide(i.ioc, i.replies.map((r) => ({ source: r.source, answer: r.stored?.answer ?? null }))).ruling.verdict }));
     const tally: Partial<Record<Verdict, number>> = {};
     for (const r of ruled) tally[r.verdict] = (tally[r.verdict] ?? 0) + 1;
     const hits = q ? ruled.filter((r) => r.value.toLowerCase().includes(q)).slice(0, 5) : [];
@@ -92,6 +96,9 @@ type Body = () => Promise<any>;
 export function routes(store: Store, runner: Runner, safe: Safe, watcher: Watcher, people: Team = NO_TEAM) {
   store.care = (ioc) => safe.check(ioc);
   const cases = new Cases(store);
+  const policies = new Policies(store);
+  const health = new Health(store);
+  runner.note = health.note;
   const inTeam = (id: string) => !!people.get(id);
   function charge(me: Me, asks: { type: IocType }[]) {
     if (!people.on() || !asks.length) return;
@@ -140,6 +147,21 @@ export function routes(store: Store, runner: Runner, safe: Safe, watcher: Watche
       return { lists: safe.lists(), alerts: watcher.settings() };
     }
     if (m !== 'GET' && what !== 'collections') atLeast(what === 'keys' && act === 'shared' || what === 'hold' && m === 'DELETE' ? 'Admin' : 'Member');
+    if (what === 'health' && m === 'GET') return health.view(me.id);
+    if (what === 'agreement' && m === 'GET') return policies.agreement(me.id);
+    if (what === 'rules') {
+      if (m === 'GET') return !id ? policies.view() : policies.at(Number(id)) ?? fail();
+      atLeast('Admin');
+      const b = await body();
+      const p = readPolicy(b.policy, JUDGES, holdEntry);
+      if (typeof p === 'string') refuse(p);
+      if (id === 'preview' && m === 'POST') return policies.preview(me.id, p);
+      if (id || m !== 'PUT') fail();
+      if (b.from !== policies.view().version) throw new Bad(409, 'Someone else changed the rules in the meantime. Reload the page and try again.');
+      policies.save(me.id, p, words(b.why, 300) || refuse('Say why you are changing the rules, so others can follow it later.'));
+      people.log(me.id, `Changed the verdict rules, now version ${policies.view().version}`);
+      return policies.view();
+    }
     if (what === 'history' && m === 'GET') return history(store, q.get('q') ?? '', me.id);
     if (what === 'related' && m === 'GET') return linksOf(store, id ?? '', Number(act), me.id) ?? fail(LOST);
     if (what === 'scanners' && m === 'GET') return store.scanners(Number(id), me.id) ?? fail();

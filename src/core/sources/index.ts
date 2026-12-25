@@ -1,4 +1,4 @@
-import type { IocType, KeyId, Source } from '../types.ts';
+import type { Answer, Ioc, IocType, KeyId, Source } from '../types.ts';
 import { virustotal } from './virustotal.ts';
 import { abuseipdb } from './abuseipdb.ts';
 import { bazaar, threatfox, urlhaus } from './abusech.ts';
@@ -6,15 +6,18 @@ import { epss, kev } from './cve.ts';
 import { chainabuse, crowdsec, greynoise, hybrid, kaspersky, metadefender, pulsedive, triage, webrisk } from './reputation.ts';
 import { censys, hashlookup, hibp, internetdb, ipinfo, otx, rdap, ripestat, urlscan, yaraify } from './background.ts';
 import { github, nvd, osv, vulncheck } from './vulns.ts';
-import { rule, type Reply } from '../verdict.ts';
+import { rule, type Ruling } from '../verdict.ts';
+import { adjust, STANDARD, type Policy } from '../policy.ts';
 
 export const SOURCES: Source[] = [threatfox, urlhaus, bazaar, virustotal, abuseipdb, kev, vulncheck, osv, github, kaspersky, metadefender, webrisk, hybrid, triage, greynoise, pulsedive, chainabuse, crowdsec,
   epss, nvd, rdap, ripestat, ipinfo, internetdb, censys, urlscan, otx, yaraify, hashlookup, hibp];
 export const sourceById = (id: string) => SOURCES.find((s) => s.id === id);
 
 /** The verdict for one indicator, from each source's id and answer. */
-export const judge = (replies: { source: string; answer: Reply['answer'] }[]) =>
-  rule(replies.map((r) => { const s = sourceById(r.source); return { source: s?.name ?? r.source, judges: s?.judges ?? false, family: s?.family, answer: r.answer }; }));
+export function judge<T extends { source: string; answer: Answer | null }>(ioc: Ioc, all: T[], p: Policy = STANDARD, version = 0, now = Date.now()): { ruling: Ruling; replies: T[] } {
+  const replies = adjust(p, ioc, all, now);
+  return { replies, ruling: rule(replies.map((r) => { const s = sourceById(r.source); return { source: s?.name ?? r.source, judges: s?.judges ?? false, family: s?.family, answer: r.answer }; }), p, version) };
+}
 
 export interface KeyInfo { note?: string; name: string; perMinute: number; perDay: number; signUp: string }
 /** Starting limits for a free key. The daily one can be changed for each key. */

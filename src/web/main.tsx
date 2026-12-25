@@ -19,6 +19,8 @@ import { Saved } from './Saved.tsx';
 import { Collection } from './Collection.tsx';
 import { Related } from './Related.tsx';
 import { Graph } from './Graph.tsx';
+import { Health } from './Health.tsx';
+import { Rules } from './Rules.tsx';
 import { Export } from './Export.tsx';
 import { Types } from './Types.tsx';
 import { Keys } from './Keys.tsx';
@@ -59,7 +61,7 @@ function App() {
   const role = session?.on ? session.me?.role ?? 'Viewer' : 'Admin';
   const nav = NAV.filter(([p]) => (role !== 'Viewer' || ['saved', 'types'].includes(p)) && (p !== 'team' || role === 'Admin'));
   const inside: Record<string, [string, string]> = { lookup: ['', 'Results'], related: ['', 'Related indicators'], collection: ['saved', 'Collection'], graph: ['saved', 'Connections'], export: [id === 'lookup' ? '' : 'saved', 'Export'], account: ['account', 'Your account'] };
-  const sub = page === 'connect' && PAGES ? ['keys', 'API keys'] : page === 'report' && role !== 'Viewer' ? ['', 'Pull from a report'] : page === 'account' && !session?.on ? undefined : inside[page];
+  const sub = page === 'connect' && PAGES ? ['keys', 'API keys'] : page === 'health' && role !== 'Viewer' ? ['keys', 'Source health'] : page === 'rules' && role !== 'Viewer' ? ['settings', 'Verdict rules'] : page === 'report' && role !== 'Viewer' ? ['', 'Pull from a report'] : page === 'account' && !session?.on ? undefined : inside[page];
   const at = sub ? sub[0] : nav.some(([p]) => p === page) ? page : nav[0][0];
   const title = sub ? sub[1] : nav.find(([p]) => p === at)![1];
   const gate = !!session?.on && !session.me || (page === 'join' && !!session);
@@ -76,6 +78,8 @@ function App() {
         {gate ? <SignIn key={page + id} session={session} token={page === 'join' ? id : undefined} problem={page === 'sign-in' ? decodeURIComponent(id ?? '') : undefined} onDone={enter} />
           : !config || !session ? <><h1>{title}</h1>{error ? <Failed text={error} /> : <p role="status">Loading</p>}</>
           : page === 'connect' && sub ? <Keys config={config} onConfig={setConfig} connect={[decodeURIComponent(id ?? ''), decodeURIComponent(more ?? '')]} />
+          : page === 'health' && sub ? <Health />
+          : page === 'rules' && sub ? <Rules />
           : page === 'report' && sub ? <Report config={config} />
           : page === 'account' && sub ? <Account session={session} reload={load} />
           : sub && page === 'lookup' ? <Results key={id} id={id} />

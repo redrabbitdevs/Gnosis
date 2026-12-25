@@ -44,7 +44,7 @@ export function Keys({ config, onConfig, connect }: { config: Config; onConfig: 
   );
   return (
     <>
-      <div className="head"><div><h1>API keys</h1><p className="lead">{PAGES ? 'Use the shared keys in the helper, your own keys, or both.' : 'Add shared keys for everyone, your own keys, or both.'} Your own key is used first. A source with neither is off.</p></div></div>
+      <div className="head"><div><h1>API keys</h1><p className="lead">{PAGES ? 'Use the shared keys in the helper, your own keys, or both.' : 'Add shared keys for everyone, your own keys, or both.'} Your own key is used first. A source with neither is off.</p></div><a className="btn" href="#/health">Source health</a></div>
       {PAGES && <Helper config={config} onConfig={onConfig} connect={connect} />}
       {form && <form className="target stack" key={form.id + form.slot} onSubmit={save} autoComplete="off">
         <h2>{KEYS[form.id].name}, {WHO[form.slot].toLowerCase()}</h2>
