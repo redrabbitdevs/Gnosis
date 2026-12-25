@@ -1,5 +1,5 @@
 import { one, type Rules } from './detect.ts';
-import { raises, TLP, type Tlp } from './tlp.ts';
+import { stricter, TLP, tlpOf, type Tlp } from './tlp.ts';
 import type { Ioc } from './types.ts';
 
 /** What feeds, files and tools can put into one collection. */
@@ -53,14 +53,15 @@ export function readStix(body: any, rules: Pick<Rules, 'hold'>, now = Date.now()
   const out: Import = { items: [], tlp: null, gone: [], left: { expired: 0, complex: 0, held: 0, unknown: 0 } };
   const marks = new Map(objects.filter((o) => o.type === 'marking-definition').map((o) => [o.id, o]));
   const labelOf = (ref: string): Tlp | null => {
-    const known = LABELS.get(String(ref).replace('marking-definition--', ''));
+    const known = LABELS.get(String(ref).toLowerCase().replace('marking-definition--', ''));
     if (known) return known;
     const m = marks.get(ref);
-    const say = String(Object.values(m?.extensions ?? {}).map((e: any) => e?.tlp_2_0 ?? '').find(Boolean) || (m?.definition?.tlp ?? m?.name ?? '')).toUpperCase().replace(/^TLP:/, '').replace('WHITE', 'CLEAR');
-    return `TLP:${say}` in TLP ? `TLP:${say}` as Tlp : null;
+    return [...Object.values(m?.extensions ?? {}).map((e: any) => e?.tlp_2_0), m?.definition?.tlp, m?.name].map(tlpOf).find(Boolean) ?? null;
   };
   const add = (o: any, value: string, about: string, dead: boolean) => {
-    for (const ref of Array.isArray(o.object_marking_refs) ? o.object_marking_refs : []) { const t = labelOf(ref); if (t && (out.tlp === null || raises(t, out.tlp))) out.tlp = t; }
+    // a mark on one property counts for the whole, because what is kept mixes several of them
+    const refs = [o.object_marking_refs, Array.isArray(o.granular_markings) ? o.granular_markings.map((g: any) => g?.marking_ref) : []].flatMap((l) => (Array.isArray(l) ? l : []));
+    for (const ref of refs) out.tlp = stricter(labelOf(ref), out.tlp);
     const r = one(value, { hold: rules.hold, blocked: () => '' });
     if (r === null) { out.left.unknown++; return; }
     if (r === 'held') { out.left.held++; return; }

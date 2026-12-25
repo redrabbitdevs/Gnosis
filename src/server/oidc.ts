@@ -1,3 +1,4 @@
+import { readText } from '../core/body.ts';
 import { createHash, createPublicKey, randomBytes, verify } from 'node:crypto';
 
 /** Sign-in with a company account, through any provider that supports OpenID Connect. Uses the code flow with PKCE. */
@@ -24,7 +25,7 @@ export class Oidc {
     if (issuerProblem(url.split('?')[0])) trouble('Your company sign-in gave an address that is not safe to use.');
     let r: Response;
     try { r = await this.http(url, { ...init, redirect: 'error', signal: AbortSignal.timeout(10_000) }); } catch { return trouble('Your company sign-in could not be reached.'); }
-    const body = await r.json().catch(() => null);
+    const body = await readText(r, 1_000_000).then(JSON.parse).catch(() => null);
     if (!r.ok || !body) trouble(`Your company sign-in refused the request${body?.error ? ` (${String(body.error).slice(0, 60)})` : ''}. An admin can check the settings.`);
     return body;
   }

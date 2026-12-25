@@ -32,11 +32,12 @@ export function view(store: Store, id: string, who: string): LookupView | null {
   const order = new Map(SOURCES.map((s, i) => [s.id, i]));
   let waiting = 0;
   let total = 0;
+  const place = store.placeOf({ lookup: id }, who);
   const rows = l.items.map(({ pos, ioc, replies }): Row => {
     replies.sort((a, b) => (order.get(a.source) ?? 99) - (order.get(b.source) ?? 99));
     total += replies.length;
     waiting += replies.filter((r) => !r.stored).length;
-    const team = store.team(ioc);
+    const team = store.team(ioc, place);
     const done = store.decide(ioc, replies.map((r) => ({ ...r, answer: r.stored?.answer ?? null })));
     const { verdict, why, top, flagged, answered } = done.ruling;
     return {
@@ -180,7 +181,7 @@ export function routes(store: Store, runner: Runner, safe: Safe, watcher: Watche
       }
       if (m === 'POST' && !id) {
         const b = await body();
-        try { await connect.add(b, b.kind === 'taxii-in' ? mine(b.collection) : null); } catch (e) { if (e instanceof Error && e.name === 'LinkError') refuse(e.message); throw e; }
+        try { await connect.add(b, b.kind === 'taxii-in' ? mine(b.collection) : null, me.id); } catch (e) { if (e instanceof Error && e.name === 'LinkError') refuse(e.message); throw e; }
         people.log(me.id, `Connected ${words(b.name, 100)}`);
       } else if (id && m === 'DELETE') { if (!connect.exists(id)) fail(); connect.drop(id); people.log(me.id, 'Removed a connected tool'); }
       else if (id && act === 'read' && m === 'POST') { if (!connect.exists(id)) fail(); await connect.readNow(id); }
@@ -246,15 +247,20 @@ export function routes(store: Store, runner: Runner, safe: Safe, watcher: Watche
       const b = await body();
       if (typeof b.type !== 'string' || typeof b.value !== 'string') throw new Bad(400, 'Could not read that request');
       const ioc = { type: b.type as IocType, value: b.value };
-      if (b.verdict === null) store.setTeam(me.id, ioc, null, '');
+      const where = typeof b.collection === 'string' ? { collection: b.collection } : typeof b.lookup === 'string' ? { lookup: b.lookup } : store.guess(ioc, me.id);
+      if (where && 'collection' in where && !store.access(where.collection, me.id)) fail(GONE);
+      if (where && 'lookup' in where && store.read(where.lookup)?.person !== me.id) fail(LOST);
+      const place = store.placeOf(where, me.id);
+      if (place.startsWith('c:') && store.access(place.slice(2), me.id) === 'view') throw new Bad(403, 'You can read this collection but not change it.');
+      if (b.verdict === null) store.setTeam(me.id, ioc, null, '', where);
       else {
         if (b.verdict !== 'Confirmed malicious' && b.verdict !== 'False positive') throw new Bad(400, 'Choose one of the two.');
         const why = words(b.why, 500);
         if (!why) throw new Bad(400, 'Add a reason, so others can trust it.');
-        store.setTeam(me.id, ioc, b.verdict, why);
+        store.setTeam(me.id, ioc, b.verdict, why, where);
       }
       people.log(me.id, b.verdict === null ? 'Removed a team verdict' : `Set a team verdict: ${b.verdict}`);
-      return { team: store.team(ioc) };
+      return { team: store.team(ioc, place) };
     }
     if (what === 'keys' && id && (act === 'shared' || act === 'mine')) {
       if (!isKeyId(id)) fail();

@@ -90,7 +90,7 @@ export function Integrations() {
         </form> : <p className="soft">Create a collection for it first, on the <a href="#/saved">Saved</a> page.</p>)}
         {view && !view.tokens.length && <p className="soft">No keys yet.</p>}
         {!!view?.tokens.length && <ul className="found">{view.tokens.map((t) => (
-          <li key={t.id}><span className="what"><b>{t.name}</b><span className="small soft">Into {t.into}. {t.look ? 'Looked up on arrival.' : 'Saved only.'}</span><span className="small mute">{t.used ? `Last used ${ago(t.used, now)}` : 'Not used yet'}</span></span>
+          <li key={t.id}><span className="what"><b>{t.name}</b><span className="small soft">Into {t.into}. {t.look ? 'Looked up on arrival.' : 'Saved only.'}</span>{t.stopped && <span className="small care">Stopped, because whoever made it can no longer change the collection.</span>}<span className="small mute">{t.used ? `Last used ${ago(t.used, now)}` : 'Not used yet'}</span></span>
             <span className="row" style={{ gap: 8, padding: '8px 0' }}>{remove(t.id, t.name, '/tokens/' + t.id, 'It stops working at once.')}</span></li>
         ))}</ul>}
       </section>

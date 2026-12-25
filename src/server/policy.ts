@@ -39,11 +39,11 @@ export class Policies {
 
   /** What every team verdict was based on, as far as it is still known. */
   private decisions(who: string) {
-    return (this.store.db.prepare('SELECT type, value, verdict, why, at, person, saw FROM team_verdict WHERE id IN (SELECT max(id) FROM team_verdict GROUP BY value, type) AND verdict IS NOT NULL ORDER BY id DESC LIMIT 5000').all() as any[]).map((t) => {
+    return (this.store.db.prepare('SELECT type, value, verdict, why, at, person, saw, place, red FROM team_verdict WHERE id IN (SELECT max(id) FROM team_verdict GROUP BY value, type, CASE red WHEN 1 THEN place END) AND verdict IS NOT NULL ORDER BY id DESC LIMIT 5000').all() as any[]).map((t) => {
       const ioc: Ioc = { type: t.type, value: t.value };
       const saw: Seen | null = t.saw ? JSON.parse(t.saw) : this.store.evidence(ioc, t.person);
       // someone else's TLP:RED work is counted, but never named
-      const open = t.person === who || !!this.store.savedIn(ioc, who).length || !!this.store.earlier(ioc, Date.now() + 1, who, 1).length;
+      const open = t.red ? t.place === 'p:' + who || (t.place.startsWith('c:') && !!this.store.access(t.place.slice(2), who)) : t.person === who || !!this.store.savedIn(ioc, who).length || !!this.store.earlier(ioc, Date.now() + 1, who, 1).length;
       return { ioc, bad: t.verdict === 'Confirmed malicious', saw, open, why: t.why as string, at: t.at as number, by: this.store.names().get(t.person) ?? '' };
     });
   }

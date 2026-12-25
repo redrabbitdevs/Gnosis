@@ -88,7 +88,7 @@ Paste an email or article, or choose a PDF, Word, email, web page or text file. 
 
 Saving keeps a full copy of each verdict: the reason, the rule, every source's answer and every VirusTotal scanner. It stays when the lookup is deleted after 90 days. **Check again** asks every source once more, adds a new record next to the old one, and shows what changed.
 
-- **Team verdict** marks an indicator as confirmed malicious or a false positive, with a reason. It never changes the sources' verdict.
+- **Team verdict** marks an indicator as confirmed malicious or a false positive, with a reason. It never changes the sources' verdict. One set in a TLP:RED lookup or collection is seen and changed only there.
 - **Sharing labels** follow [TLP 2.0](https://www.first.org/tlp/) and go into every export.
 - **Automatic rechecks** run overnight, every day or week, with the owner's keys. Changes appear at the top of Saved, and can be sent to Slack or Teams. TLP:RED collections are never named in a message.
 - **Known-safe warnings** add a caution to public DNS servers, popular sites, cloud and CDN addresses, research scanners and more. The lists come from [MISP](https://github.com/MISP/misp-warninglists) and are copied once a week, so checking against them sends nothing out.
@@ -111,7 +111,7 @@ Admins set these up under **Settings**, then **Integrations**. They need the loc
 | Splunk | Verdicts arrive as `gnosis:indicator` events | An HTTP Event Collector token |
 | Elastic | Verdicts are kept as ECS threat indicators | An API key that may write and delete in one index |
 
-Choose **Send** on a collection to send it once or keep it in step. Only malicious, exploited, suspicious and team-confirmed indicators go. Ones on a known-safe list wait until someone confirms them. If an indicator is cleared or removed, or the collection's label becomes too strict, the next send takes it back. Splunk keeps events, so there it arrives as `"action": "withdrawn"`. Addresses must use https with a certificate this computer trusts.
+Choose **Send** on a collection to send it once or keep it in step. Only malicious, exploited, suspicious and team-confirmed indicators go. Ones on a known-safe list wait until someone confirms them. If an indicator is cleared or removed, or the collection's label becomes too strict, the next send takes it back. Splunk keeps events, so there it arrives as `"action": "withdrawn"` with the `id` of the first event and nothing else. Addresses must use https with a certificate this computer trusts.
 
 **Keys for sending here** let a SIEM or playbook add indicators to one collection, and nothing else:
 
@@ -119,7 +119,9 @@ Choose **Send** on a collection to send it once or keep it in step. Only malicio
 curl https://gnosis.example.com/api/ingest -H "Authorization: Bearer $GNOSIS_KEY" -H "Content-Type: application/json" -d '{"title": "Failed logins", "tlp": "TLP:AMBER", "indicators": ["203.0.113.47"]}'
 ```
 
-It also takes a STIX bundle, or any other JSON alert, and finds the indicators in it. Up to 1,000 at a time and 60 requests a minute.
+It also takes a STIX bundle, or any other JSON alert, and finds the indicators in it. Up to 1,000 at a time and 60 requests a minute. TLP labels are read from fields, tags and text, and the strictest one counts.
+
+A key or feed can do no more than whoever set it up. It stops when they leave, become a viewer, or can no longer change the collection.
 
 ## Using it as a team
 

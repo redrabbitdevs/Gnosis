@@ -1,3 +1,4 @@
+import { readText } from '../core/body.ts';
 import { hostOf, span, type Span } from '../core/net.ts';
 import type { Care, SafeList } from '../core/api.ts';
 import type { Ioc } from '../core/types.ts';
@@ -85,7 +86,7 @@ export class Safe {
     for (const name of due) {
       try {
         const r = await this.http(`${BASE}${name}/list.json`, { signal: AbortSignal.timeout(30_000) });
-        const list = r.ok ? (await r.json() as any)?.list : null;
+        const list = r.ok ? (JSON.parse(await readText(r)) as any)?.list : null;
         if (!Array.isArray(list) || !list.length || list.length > 200_000 || !list.every((x) => typeof x === 'string')) continue;
         this.store.db.prepare('INSERT INTO known_list VALUES (?, ?, ?) ON CONFLICT DO UPDATE SET at = excluded.at, body = excluded.body').run(name, Date.now(), JSON.stringify(list));
         got++;

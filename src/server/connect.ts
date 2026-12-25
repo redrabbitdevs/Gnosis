@@ -6,7 +6,8 @@ import { rowsOf } from '../core/rows.ts';
 import { sendable, stixObjects, type ExportRow } from '../core/export.ts';
 import { MOST, readStix, type Listed } from '../core/stix.ts';
 import { findLabel, pull } from '../core/report.ts';
-import { isTlp, raises, type Tlp } from '../core/tlp.ts';
+import { readText, TooLong } from '../core/body.ts';
+import { isTlp, raises, stricter, tlpOf, type Tlp } from '../core/tlp.ts';
 import type { Connector, ConnectorKind, Outlet, TokenRow } from '../core/api.ts';
 import type { Records as Store } from './records.ts';
 
@@ -14,8 +15,10 @@ type Http = typeof fetch;
 interface Conf { url: string; user: string; index: string; tenant: string; client: string; workspace: string }
 interface Row { id: string; kind: ConnectorKind; name: string; conf: Conf; secret: string; limit: Tlp; collection: string | null; cursor: string }
 const HOUR = 3600_000;
+const MAX_ANSWER = 10_000_000;
 const TAXII = 'application/taxii+json;version=2.1';
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const STOPPED = 'Stopped, because whoever connected it can no longer change the collection. Remove it, and connect it again.';
 export class LinkError extends Error { name = 'LinkError'; }
 const hash = (t: string) => createHash('sha256').update(t).digest('hex');
 
@@ -27,16 +30,24 @@ export class Connect {
   private store: Store;
   private http: Http;
   private busy = new Map<string, Promise<unknown>>();
-  constructor(store: Store, http: Http = fetch) {
+  private canWrite: (person: string) => boolean;
+  constructor(store: Store, http: Http = fetch, /** Whether someone is still in the team, and may change things. */ canWrite: (person: string) => boolean = () => true) {
     this.store = store;
+    this.canWrite = canWrite;
     this.http = http;
     store.db.exec(`
       CREATE TABLE IF NOT EXISTS connector (id TEXT PRIMARY KEY, kind TEXT NOT NULL, name TEXT NOT NULL, conf TEXT NOT NULL, secret BLOB, tlp TEXT NOT NULL, collection TEXT REFERENCES collection(id) ON DELETE SET NULL, cursor TEXT NOT NULL DEFAULT '', next INTEGER NOT NULL DEFAULT 0, last INTEGER, note TEXT NOT NULL DEFAULT '', failed INTEGER NOT NULL DEFAULT 0);
       CREATE TABLE IF NOT EXISTS outlet (connector TEXT NOT NULL REFERENCES connector(id) ON DELETE CASCADE, collection TEXT NOT NULL, auto INTEGER NOT NULL, at INTEGER, note TEXT NOT NULL DEFAULT '', failed INTEGER NOT NULL DEFAULT 0, next INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (connector, collection));
       CREATE TABLE IF NOT EXISTS sent (connector TEXT NOT NULL REFERENCES connector(id) ON DELETE CASCADE, collection TEXT NOT NULL, item TEXT NOT NULL, mark TEXT NOT NULL, body TEXT NOT NULL, PRIMARY KEY (connector, collection, item)) WITHOUT ROWID;
       CREATE TABLE IF NOT EXISTS ingest_key (id TEXT PRIMARY KEY, hash TEXT NOT NULL UNIQUE, name TEXT NOT NULL, collection TEXT NOT NULL REFERENCES collection(id) ON DELETE CASCADE, look INTEGER NOT NULL, person TEXT NOT NULL, at INTEGER NOT NULL, used INTEGER);`);
+    store.addColumn('connector', 'person', "TEXT NOT NULL DEFAULT ''");
   }
   private get db() { return this.store.db; }
+  /** A feed or key writes for whoever set it up, so it can do no more than they can now. */
+  private may(person: string, collection: string | null): boolean {
+    const a = collection && this.store.access(collection, person);
+    return (a === 'owner' || a === 'edit') && this.canWrite(person);
+  }
 
   // ---- set up by an admin
   list(who: string): Connector[] {
@@ -72,7 +83,7 @@ export class Connect {
     const limit = kind === 'taxii-in' ? 'TLP:RED' : isTlp(b.tlp) && b.tlp !== 'TLP:RED' ? b.tlp : no('Choose the strictest sharing label that may go there.');
     return { kind, name: say(b.name, 100) || no('Give it a name.'), conf, secret, limit, collection: null };
   }
-  async add(b: any, collection: string | null): Promise<string> {
+  async add(b: any, collection: string | null, who: string): Promise<string> {
     const id = crypto.randomUUID();
     const r = { ...this.read(b), id, collection, cursor: '' };
     if (r.kind === 'taxii-in') {
@@ -81,7 +92,7 @@ export class Connect {
       r.cursor = new Date(Date.now() - days * 24 * HOUR).toISOString();
     }
     await this.test(r);
-    this.db.prepare('INSERT INTO connector (id, kind, name, conf, secret, tlp, collection, cursor) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').run(id, r.kind, r.name, JSON.stringify(r.conf), r.secret ? this.store.lock(r.secret, 'connector ' + id) : null, r.limit, collection, r.cursor);
+    this.db.prepare('INSERT INTO connector (id, kind, name, conf, secret, tlp, collection, cursor, person) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)').run(id, r.kind, r.name, JSON.stringify(r.conf), r.secret ? this.store.lock(r.secret, 'connector ' + id) : null, r.limit, collection, r.cursor, who);
     return id;
   }
   drop(id: string) { this.db.prepare('DELETE FROM connector WHERE id = ?').run(id); }
@@ -90,7 +101,7 @@ export class Connect {
   // ---- talking to them
   private async ask(url: string, init: RequestInit, who: string): Promise<{ body: any; headers: Headers }> {
     const r = await this.http(url, { ...init, redirect: 'error', signal: AbortSignal.timeout(60_000) }).catch((e) => { throw new LinkError(`${who} could not be reached${/certificate|self.signed/i.test(String(e?.cause?.message)) ? ', because its certificate is not trusted here' : ''}.`); });
-    const text = await r.text().catch(() => '');
+    const text = await readText(r, MAX_ANSWER).catch((e) => { throw new LinkError(e instanceof TooLong ? `${who} sent too much at once.` : `${who} stopped before it was done.`); });
     if (!r.ok) throw new LinkError(r.status === 401 || r.status === 403 ? `${who} refused the key (${r.status}).` : r.status === 429 ? `${who} is busy. Trying again later.` : `${who} refused the request (${r.status}).`);
     let body: any = null;
     if (text) try { body = JSON.parse(text); } catch { throw new LinkError(`${who} sent something unreadable.`); }
@@ -116,13 +127,16 @@ export class Connect {
   private async pull(r: Row): Promise<string> {
     const owner = r.collection && (this.db.prepare('SELECT person FROM collection WHERE id = ?').get(r.collection) as any)?.person;
     if (!owner) throw new LinkError('Its collection was deleted. Remove this feed, or add it again.');
+    const by = (this.db.prepare('SELECT person FROM connector WHERE id = ?').get(r.id) as any)?.person ?? '';
     let next = '';
     let since = r.cursor;
     let added = 0;
     let full = false;
+    if (!this.may(by, r.collection)) throw new LinkError(STOPPED);
     for (let page = 0; page < 20 && !full; page++) {
       const q = new URLSearchParams({ limit: '500', ...(r.cursor ? { added_after: r.cursor } : {}), ...(next ? { next } : {}) });
       const { body, headers } = await this.ask(`${r.conf.url}/objects/?${q}`, { headers: { ...this.auth(r), Accept: TAXII } }, r.name);
+      if (!this.may(by, r.collection)) throw new LinkError(STOPPED);
       const got = readStix(body, { hold: this.store.hold().map((h) => h.value) });
       const room = MOST - (this.db.prepare('SELECT count(*) AS n FROM saved_item WHERE collection = ?').get(r.collection!) as any).n;
       const known = this.store.known(r.collection!);
@@ -165,7 +179,7 @@ export class Connect {
     const here = new Set(rows.map((x) => x.id));
     const now = Date.now();
     const objects = new Map(stixObjects(rows, { title: '', tlp: c?.tlp ?? null, evidence: true, notes: false, defang: false, now }).filter((o) => o.type !== 'marking-definition').map((o: any) => [String(o.id).split('--')[1], o]));
-    const markOf = (x: ExportRow) => [x.verdict, x.flagged, x.why, x.team?.verdict ?? '', c?.tlp ?? ''].join('|');
+    const markOf = (x: ExportRow) => hash([x.verdict, x.flagged, x.why, x.team?.verdict ?? '', c?.tlp ?? ''].join('|'));
     const news = rows.filter((x) => was.get(x.id)?.mark !== markOf(x)).map((x) => ({ item: x.id, mark: markOf(x), gone: false, body: body(r, x, { ...objects.get(x.id), modified: new Date(now).toISOString() }, c!, now) }));
     const back = [...was.values()].filter((s) => !here.has(s.item)).map((s) => ({ item: s.item as string, mark: '', gone: true, body: withdraw(r, JSON.parse(s.body), now) }));
     const all = [...news, ...back];
@@ -178,7 +192,7 @@ export class Connect {
       this.store.tx(() => { some.forEach((s, n) => {
         if (bad.has(n)) return;
         if (s.gone) this.db.prepare('DELETE FROM sent WHERE connector = ? AND collection = ? AND item = ?').run(r.id, collection, s.item);
-        else this.db.prepare('INSERT OR REPLACE INTO sent VALUES (?, ?, ?, ?, ?)').run(r.id, collection, s.item, s.mark, JSON.stringify(s.body));
+        else this.db.prepare('INSERT OR REPLACE INTO sent VALUES (?, ?, ?, ?, ?)').run(r.id, collection, s.item, s.mark, JSON.stringify(withdraw(r, s.body, now)));
       }); });
       if (bad.size) throw new LinkError(`${r.name} did not accept ${bad.size} of ${some.length}: ${[...bad.values()][0].slice(0, 200)}`);
     }
@@ -244,7 +258,7 @@ export class Connect {
 
   // ---- keys for tools that write here
   tokens(who: string): TokenRow[] {
-    return (this.db.prepare('SELECT t.id, t.name, t.look, t.at, t.used, t.collection, c.name AS cname FROM ingest_key t JOIN collection c ON c.id = t.collection ORDER BY t.at DESC').all() as any[]).map((t) => ({ id: t.id, name: t.name, look: !!t.look, at: t.at, used: t.used, into: this.store.access(t.collection, who) ? t.cname : 'A collection you cannot open' }));
+    return (this.db.prepare('SELECT t.id, t.name, t.look, t.at, t.used, t.collection, t.person, c.name AS cname FROM ingest_key t JOIN collection c ON c.id = t.collection ORDER BY t.at DESC').all() as any[]).map((t) => ({ id: t.id, name: t.name, look: !!t.look, at: t.at, used: t.used, stopped: !this.may(t.person, t.collection), into: this.store.access(t.collection, who) ? t.cname : 'A collection you cannot open' }));
   }
   addToken(who: string, name: string, collection: string, look: boolean): string {
     const token = 'gn_' + randomBytes(32).toString('base64url');
@@ -254,35 +268,48 @@ export class Connect {
   dropToken(id: string) { this.db.prepare('DELETE FROM ingest_key WHERE id = ?').run(id); }
   bearer(header: string | undefined): { id: string; name: string; collection: string; look: boolean; owner: string } | null {
     const t = /^Bearer (gn_[\w-]{43})$/.exec(header ?? '')?.[1];
-    const k = t && this.db.prepare('SELECT t.id, t.name, t.collection, t.look, c.person AS owner FROM ingest_key t JOIN collection c ON c.id = t.collection WHERE t.hash = ?').get(hash(t)) as any;
-    if (!k) return null;
+    const k = t && this.db.prepare('SELECT t.id, t.name, t.collection, t.look, t.person, c.person AS owner FROM ingest_key t JOIN collection c ON c.id = t.collection WHERE t.hash = ?').get(hash(t)) as any;
+    if (!k || !this.may(k.person, k.collection)) return null;
     this.db.prepare('UPDATE ingest_key SET used = ? WHERE id = ?').run(Date.now(), k.id);
     return { ...k, look: !!k.look };
   }
 }
 
+/** Every plain value in an alert, with the names above it. Goes as deep as the alert does. */
+function* leaves(b: unknown): Generator<[string, unknown]> {
+  const todo: [string, unknown][] = [['', b]];
+  for (let at = 0; at < todo.length; at++) {
+    const [name, v] = todo[at];
+    if (v && typeof v === 'object') for (const [k, x] of Object.entries(v)) todo.push([Array.isArray(v) ? name : k, x]);
+    else yield [name, v];
+  }
+}
+/** The strictest label anywhere in an alert, whether in a field of its own, a tag or the text. */
+function labelIn(b: unknown): Tlp | null {
+  let out: Tlp | null = null;
+  for (const [name, v] of leaves(b)) {
+    if (typeof v === 'string') out = stricter(findLabel(v), out);
+    if (/tlp|traffic.?light/i.test(name) || (typeof v === 'string' && /marking|classification|sensitivity|sharing/i.test(name))) out = stricter(tlpOf(v), out);
+  }
+  return out;
+}
 /** What a tool sent: a STIX bundle, a list, or any other alert, which is searched like a report. */
 export function incoming(b: any, hold: string[]): { items: Listed[]; tlp: Tlp | null; left: number } {
-  const said = isTlp(b.tlp) ? b.tlp : null;
-  const strict = (a: Tlp | null, c: Tlp | null) => (a && (!c || raises(a, c)) ? a : c);
-  if (Array.isArray(b.objects)) { const s = readStix(b, { hold }); return { items: s.items, tlp: strict(s.tlp, said), left: s.left.held + s.left.unknown + s.left.complex + s.left.expired }; }
+  const said = labelIn(Array.isArray(b.objects) ? { ...b, objects: null } : b);
+  if (b.tlp !== undefined && b.tlp !== null && b.tlp !== '' && !tlpOf(b.tlp)) throw new LinkError('The sharing label is not one Gnosis knows. Use TLP:RED, TLP:AMBER+STRICT, TLP:AMBER, TLP:GREEN or TLP:CLEAR.');
+  if (Array.isArray(b.objects)) { const s = readStix(b, { hold }); return { items: s.items, tlp: stricter(s.tlp, said), left: s.left.held + s.left.unknown + s.left.complex + s.left.expired }; }
   const about = typeof b.title === 'string' ? b.title.replace(/\s+/g, ' ').trim().slice(0, 200) : '';
   let values: string[];
-  let tlp = said;
   if (Array.isArray(b.indicators)) values = b.indicators.map((x: any) => (typeof x === 'string' ? x : typeof x?.value === 'string' ? x.value : ''));
   else {
-    const all: string[] = [];
-    const walk = (v: unknown, deep: number) => { if (typeof v === 'string') all.push(v); else if (v && typeof v === 'object' && deep < 12) for (const x of Object.values(v)) walk(x, deep + 1); };
-    walk(b, 0);
-    const text = all.join('\n');
-    tlp = strict(findLabel(text), said);
+    const all = [...leaves(b)].flatMap(([, v]) => (typeof v === 'string' ? [v] : []));
     // each field by itself, so that how one is written says nothing about the others
     values = all.flatMap((t) => pull(t, { hold, blocked: () => '' }).filter((f) => !f.out).map((f) => f.value));
   }
   const items = new Map<string, Listed>();
   let left = 0;
   for (const v of values) { const x = one(v, { hold, blocked: () => '' }); if (x && x !== 'held') items.set(x.type + ' ' + x.value, { ...x, about }); else left++; }
-  return { items: [...items.values()], tlp, left };
+  return { items: [...items.values()], tlp: said, left };
 }
 
 const ecsType = (x: ExportRow): Record<string, unknown> | null => {
@@ -307,8 +334,11 @@ function body(r: Row, x: ExportRow, stix: any, c: { name: string; tlp: Tlp | nul
   };
   return stix;
 }
+/** Only what it takes to find the earlier one again. Whatever was said about it is not said twice. */
 function withdraw(r: Row, was: any, now: number): any {
-  if (r.kind === 'splunk') return { ...was, time: Math.floor(now / 1000), event: { ...was.event, action: 'withdrawn' } };
+  if (r.kind === 'splunk') return { time: Math.floor(now / 1000), host: was.host, source: was.source, sourcetype: was.sourcetype, ...(was.index ? { index: was.index } : {}), event: { action: 'withdrawn', id: was.event.id } };
   if (r.kind === 'elastic') return {};
-  return { ...was, revoked: true, modified: new Date(now).toISOString() };
+  // STIX has no withdrawal without a pattern
+  const { type, spec_version, id, created, pattern, pattern_type, valid_from, name, object_marking_refs } = was;
+  return { type, spec_version, id, created, modified: new Date(now).toISOString(), ...(type === 'vulnerability' ? { name } : { pattern, pattern_type, valid_from }), ...(object_marking_refs ? { object_marking_refs } : {}), revoked: true };
 }
