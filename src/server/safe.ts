@@ -1,7 +1,7 @@
 import { hostOf, span, type Span } from '../core/net.ts';
 import type { Care, SafeList } from '../core/api.ts';
 import type { Ioc } from '../core/types.ts';
-import type { Store } from './store.ts';
+import type { Records as Store } from './records.ts';
 
 const BASE = 'https://raw.githubusercontent.com/MISP/misp-warninglists/main/lists/';
 const WEEK = 7 * 86400_000;

@@ -2,14 +2,15 @@ import { useState, type FormEvent } from 'react';
 import type { Config, KeySlot } from '../core/api.ts';
 import { KEYS, SOURCES } from '../core/sources/index.ts';
 import type { KeyId } from '../core/types.ts';
-import { call } from './data.ts';
+import { call, PAGES } from './data.ts';
+import { Helper } from './Helper.tsx';
 import { useMe } from './me.ts';
 import { Failed } from './ui.tsx';
 
 type Slot = 'shared' | 'mine';
 const WHO: Record<Slot, string> = { shared: 'Shared key', mine: 'My key' };
 
-export function Keys({ config, onConfig }: { config: Config; onConfig: (c: Config) => void }) {
+export function Keys({ config, onConfig, connect }: { config: Config; onConfig: (c: Config) => void; connect?: string[] }) {
   const [form, setForm] = useState<{ id: KeyId; slot: Slot } | null>(null);
   const [removing, setRemoving] = useState('');
   const [error, setError] = useState('');
@@ -34,8 +35,8 @@ export function Keys({ config, onConfig }: { config: Config; onConfig: (c: Confi
   }
   const cell = (id: KeyId, slot: Slot, s: KeySlot | null) => (
     <td role="cell" data-label={WHO[slot]}>
-      <span className={s ? 'mono' : 'mute'} style={{ display: 'block' }}>{s ? '\u2022\u2022\u2022\u2022 ' + s.last4 : 'None'}</span>
-      {(slot === 'mine' || admin) && <span className="row" style={{ gap: '0 20px' }}>
+      <span className={s ? 'mono' : 'mute'} style={{ display: 'block' }}>{!s ? 'None' : PAGES && slot === 'shared' ? 'In the helper' : '\u2022\u2022\u2022\u2022 ' + s.last4}</span>
+      {(slot === 'mine' || (admin && !PAGES)) && <span className="row" style={{ gap: '0 20px' }}>
         <button type="button" className="link small" aria-label={`${s ? 'Change' : 'Add'} ${KEYS[id].name}, ${WHO[slot].toLowerCase()}`} onClick={() => { setForm({ id, slot }); setError(''); setSaid(''); setRemoving(''); }}>{s ? 'Change' : 'Add'}</button>
         {s && <button type="button" className="link small quiet" aria-label={`${removing === id + slot ? 'Really remove' : 'Remove'} ${KEYS[id].name}, ${WHO[slot].toLowerCase()}`} onClick={() => remove(id, slot)}>{removing === id + slot ? 'Really remove' : 'Remove'}</button>}
       </span>}
@@ -43,7 +44,8 @@ export function Keys({ config, onConfig }: { config: Config; onConfig: (c: Confi
   );
   return (
     <>
-      <div className="head"><div><h1>API keys</h1><p className="lead">Add shared keys for everyone, your own keys, or both. Your own key is used first. A source with neither is off.</p></div></div>
+      <div className="head"><div><h1>API keys</h1><p className="lead">{PAGES ? 'Use the shared keys in the helper, your own keys, or both.' : 'Add shared keys for everyone, your own keys, or both.'} Your own key is used first. A source with neither is off.</p></div></div>
+      {PAGES && <Helper config={config} onConfig={onConfig} connect={connect} />}
       {form && <form className="target stack" key={form.id + form.slot} onSubmit={save} autoComplete="off">
         <h2>{KEYS[form.id].name}, {WHO[form.slot].toLowerCase()}</h2>
         <div className="row" style={{ alignItems: 'flex-end', gap: 16 }}>
@@ -74,7 +76,7 @@ export function Keys({ config, onConfig }: { config: Config; onConfig: (c: Confi
           })}</tbody>
         </table>
       </div>
-      <p className="soft small">Always on, with no key needed: {SOURCES.filter((s) => !s.key || s.optional).map((s) => s.name).join(', ')}. Keys are encrypted on this server, and only the last four characters are ever shown.</p>
+      <p className="soft small">Always on, with no key needed: {SOURCES.filter((s) => !s.key || s.optional).map((s) => s.name).join(', ')}. {PAGES ? 'Your own keys stay in this browser and pass through the helper with each question. The helper does not keep them.' : 'Keys are encrypted on this server, and only the last four characters are ever shown.'}</p>
     </>
   );
 }

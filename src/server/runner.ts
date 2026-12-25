@@ -1,7 +1,7 @@
-import { SourceError, type Answer, type Http, type KeyId } from '../core/types.ts';
+import { SourceError, type Answer, type Http, type Ioc, type KeyId, type Source } from '../core/types.ts';
 import { heldBy } from '../core/net.ts';
 import { KEYS, sourceById } from '../core/sources/index.ts';
-import type { Store, Task } from './store.ts';
+import type { Records as Store, Task } from './records.ts';
 
 const MINUTE = 60_000;
 const TRIES = 3;
@@ -15,12 +15,13 @@ export class Runner {
   private refused = new Set<string>();
   private closed = false;
   private store: Store;
-  private http: Http;
   private retryMs: number;
 
-  constructor(store: Store, http: Http = fetch, retryMs = 2000) {
+  private ask: (source: Source, ioc: Ioc, key: string) => Promise<Answer>;
+
+  constructor(store: Store, http: Http = fetch, retryMs = 2000, ask?: Runner['ask']) {
     this.store = store;
-    this.http = http;
+    this.ask = ask ?? ((source, ioc, key) => source.ask(ioc, key, http));
     this.retryMs = retryMs;
   }
 
@@ -90,7 +91,7 @@ export class Runner {
       }
       lane.queue.shift();
       lane.busy++;
-      source.ask(t.ioc, slot?.key ?? '', this.http).then(
+      this.ask(source, t.ioc, slot?.key ?? '').then(
         (a) => { if (this.store.isWaiting(t)) this.store.finish(t, this.store.addAnswer(t, owner, a), false); },
         (e) => this.failed(name, t, e),
       ).catch((e) => console.error('Could not store an answer:', (e as Error).message)).finally(() => {

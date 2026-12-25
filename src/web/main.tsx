@@ -29,7 +29,7 @@ import { Team } from './Team.tsx';
 import { Failed } from './ui.tsx';
 
 const NAV = [['', 'Look up'], ['history', 'History'], ['saved', 'Saved'], ['types', 'Data types'], ['keys', 'API keys'], ['team', 'Team'], ['settings', 'Settings']]
-  .filter(([p]) => !PAGES || !['history', 'saved', 'keys', 'team'].includes(p));
+  .filter(([p]) => !PAGES || p !== 'team');
 const ALONE: SessionView = { on: false, me: null, sso: false, passwords: true };
 const route = () => location.hash.replace(/^#\/?/, '').split('/');
 
@@ -58,7 +58,7 @@ function App() {
   const role = session?.on ? session.me?.role ?? 'Viewer' : 'Admin';
   const nav = NAV.filter(([p]) => (role !== 'Viewer' || ['saved', 'types'].includes(p)) && (p !== 'team' || role === 'Admin'));
   const inside: Record<string, [string, string]> = { lookup: ['', 'Results'], related: ['', 'Related indicators'], collection: ['saved', 'Collection'], export: [id === 'lookup' ? '' : 'saved', 'Export'], account: ['account', 'Your account'] };
-  const sub = page === 'report' && role !== 'Viewer' ? ['', 'Pull from a report'] : PAGES || (page === 'account' && !session?.on) ? undefined : inside[page];
+  const sub = page === 'connect' && PAGES ? ['keys', 'API keys'] : page === 'report' && role !== 'Viewer' ? ['', 'Pull from a report'] : page === 'account' && !session?.on ? undefined : inside[page];
   const at = sub ? sub[0] : nav.some(([p]) => p === page) ? page : nav[0][0];
   const title = sub ? sub[1] : nav.find(([p]) => p === at)![1];
   const gate = !!session?.on && !session.me || (page === 'join' && !!session);
@@ -74,6 +74,7 @@ function App() {
       <main id="main" ref={main} tabIndex={-1} className={sub && ['lookup', 'collection'].includes(page) && !gate ? 'wide' : ''}>
         {gate ? <SignIn key={page + id} session={session} token={page === 'join' ? id : undefined} problem={page === 'sign-in' ? decodeURIComponent(id ?? '') : undefined} onDone={enter} />
           : !config || !session ? <><h1>{title}</h1>{error ? <Failed text={error} /> : <p role="status">Loading</p>}</>
+          : page === 'connect' && sub ? <Keys config={config} onConfig={setConfig} connect={[decodeURIComponent(id ?? ''), decodeURIComponent(more ?? '')]} />
           : page === 'report' && sub ? <Report config={config} />
           : page === 'account' && sub ? <Account session={session} reload={load} />
           : sub && page === 'lookup' ? <Results key={id} id={id} />

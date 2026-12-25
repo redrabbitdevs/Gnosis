@@ -16,7 +16,7 @@ export interface SessionView { on: boolean; me: Me | null; sso: boolean; passwor
 
 export interface Config {
   keys: Record<KeyId, { shared: KeySlot | null; mine: KeySlot | null }>;
-  hold: HoldEntry[];
+  hold: HoldEntry[]; /** The Pages version only: the address of the helper, or '' without one. */ helper?: string;
 }
 export interface HoldEntry { value: string; why: string; at: number }
 export interface SourceReply {
@@ -51,6 +51,7 @@ export interface HistoryRow { id: string; at: number; count: number; first: stri
 export interface Care { name: string; means: string; /** The part that matched, when it is not the whole value. */ match: string }
 /** `at` is when it was copied: null if not yet, 0 if it is built in. */
 export interface SafeList { id: string; name: string; means: string; on: boolean; at: number | null }
+export const ROLES: Role[] = ['Admin', 'Member', 'Viewer'];
 export interface Watch { days: number; until: number; alert: 'verdict' | 'count'; next: number; note: string }
 export interface Alert extends Ioc { id: number; at: number; was: Verdict; now: Verdict; why: string; collection: string; name: string }
 export interface AlertSettings { host: string; quiet: boolean }

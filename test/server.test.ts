@@ -88,6 +88,11 @@ test('nothing on the never look up list leaves the server', async () => {
   await keys(s, 'virustotal', 'abusech');
   assert.equal((await s.call('POST', 'hold', { value: '*.ourcompany[.]example' })).status, 200);
   assert.equal((await s.call('POST', 'hold', { value: 'nonsense' })).status, 400);
+  assert.match((await s.call('POST', 'hold', { value: '8.0.0.0/4' })).body.error, /too wide/);
+  assert.match((await s.call('POST', 'hold', { value: 'vpn.ourcompany.example' })).body.error, /covered by ourcompany\.example/);
+  assert.equal((await s.call('POST', 'hold', { value: '203.0.112.0/24' })).status, 200);
+  assert.equal((await s.call('POST', 'hold', { value: '203.0.112.0/20' })).status, 200, 'a wider range may be added');
+  assert.match((await s.call('POST', 'hold', { value: '203.0.113.0/24' })).body.error, /covered/);
   const r = await s.call('POST', 'lookups', { text: 'vpn.ourcompany.example', flip: { 'Domain vpn.ourcompany.example': true } });
   assert.equal(r.status, 400);
   // added while the lookup is still waiting
