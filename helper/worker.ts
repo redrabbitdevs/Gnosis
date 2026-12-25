@@ -1,4 +1,5 @@
 import { KEYS, sourceById } from '../src/core/sources/index.ts';
+import { named } from '../src/core/sources/http.ts';
 import { shape } from '../src/core/detect.ts';
 import { SourceError, type Http, type KeyId } from '../src/core/types.ts';
 
@@ -20,7 +21,7 @@ async function invited(code: string, env: Env): Promise<boolean> {
 }
 const shared = (id: KeyId, env: Env) => env[`KEY_${id.toUpperCase()}`] ?? '';
 // a source that sends us somewhere else is treated as a failure, so a key never follows a redirect. RDAP is meant to redirect
-const http: Http = (url, init = {}) => fetch(url, { ...init, redirect: init.redirect === 'follow' ? 'follow' : 'manual' });
+const http: Http = (url, init = {}) => named(url, { ...init, redirect: init.redirect === 'follow' ? 'follow' : 'manual' });
 
 export default {
   async fetch(req: Request, env: Env): Promise<Response> {

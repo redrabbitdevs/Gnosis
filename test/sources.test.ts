@@ -39,7 +39,9 @@ test('sources that judge', async () => {
     ['vulncheck', 'CVE', 'CVE-2024-1', { data: [{ cve: ['CVE-2024-1'], vendorProject: 'A', product: 'B', date_added: '2024-01-01T00:00:00Z' }] }, 'Flagged', 'Known exploited', 'cve=CVE-2024-1'],
     ['vulncheck', 'CVE', 'CVE-2024-1', { data: [{ cve: ['CVE-2024-10'] }] }, 'No record', 'Not listed', ''],
     ['osv', 'Package', 'pkg:npm/evil@1.0.0', { vulns: [{ id: 'GHSA-x' }, { id: 'MAL-2024-1', summary: 'Malicious code in evil' }] }, 'Flagged', 'Malicious package', 'v1/query'],
-    ['osv', 'Package', 'pkg:npm/%40a/b', { vulns: [{ id: 'GHSA-x' }] }, 'Not flagged', '1 known weakness, not malicious', ''],
+    ['osv', 'Package', 'pkg:npm/%40a/b', { vulns: [{ id: 'GHSA-x' }] }, 'Not flagged', '1 known weakness, none marked as malicious', ''],
+    ['osv', 'Package', 'pkg:npm/event-stream@3.3.6', { vulns: [{ id: 'GHSA-mh6f-8j2x-4483', database_specific: { cwe_ids: ['CWE-506'] } }] }, 'Flagged', 'Malicious package', ''],
+    ['github', 'Advisory', 'GHSA-x', { ghsa_id: 'GHSA-x', type: 'reviewed', cwes: [{ cwe_id: 'CWE-506' }] }, 'Flagged', 'Malicious package', ''],
     ['github', 'Advisory', 'GHSA-x', { ghsa_id: 'GHSA-x', type: 'malware' }, 'Flagged', 'Malicious package', '/advisories/GHSA-x'],
     ['github', 'CVE', 'CVE-2024-1', [{ ghsa_id: 'GHSA-x', type: 'reviewed', severity: 'critical', vulnerabilities: [{ package: { ecosystem: 'npm', name: 'a' }, vulnerable_version_range: '< 2', first_patched_version: '2.0' }] }], 'Info', 'Critical severity', 'cve_id=CVE-2024-1'],
   ];
@@ -91,7 +93,7 @@ test('background sources describe and never judge', async () => {
 });
 
 test('a registration is found for the part of the name that is registered', async () => {
-  const a = await ask('rdap', 'Domain', 'www.shop.a.example', j({}, 404), j({}, 404), j({ objectClassName: 'domain', ldhName: 'A.EXAMPLE', events: [{ eventAction: 'registration', eventDate: '2026-12-20T00:00:00Z' }], entities: [{ roles: ['registrar'], vcardArray: ['vcard', [['fn', {}, 'text', 'Reg Inc']]] }] }));
+  const a = await ask('rdap', 'Domain', 'www.shop.a.example', j({}, 400), j({}, 404), j({ objectClassName: 'domain', ldhName: 'A.EXAMPLE', events: [{ eventAction: 'registration', eventDate: '2026-12-20T00:00:00Z' }], entities: [{ roles: ['registrar'], vcardArray: ['vcard', [['fn', {}, 'text', 'Reg Inc']]] }] }));
   assert.equal(a.summary, 'Registered 20 Dec 2026');
   assert.deepEqual(a.facts, [['Registered name', 'a.example'], ['Registrar', 'Reg Inc']]);
   assert.deepEqual(a.sent.map((s) => s.url.split('/').at(-1)), ['www.shop.a.example', 'shop.a.example', 'a.example']);

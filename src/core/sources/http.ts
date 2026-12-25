@@ -1,5 +1,8 @@
 import { SourceError, type Http, type Related } from '../types.ts';
 
+/** Some services refuse requests that carry a runtime's default name, so Gnosis gives its own. */
+export const named: Http = (url, init = {}) => fetch(url, { ...init, headers: { 'User-Agent': 'Gnosis', ...init.headers } });
+
 /** One request, with each kind of failure turned into words a person can act on. Returns null for "not found". */
 export async function getJson(http: Http, url: string, init: RequestInit = {}): Promise<any> {
   let res: Response;
