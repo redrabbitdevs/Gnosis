@@ -171,3 +171,11 @@ textarea.out { min-height: 480px; }
 @media (max-width: 860px) { nav { order: 3; flex: 1 0 100%; margin: 0 -10px; } nav a { padding: 0 10px; } }
 @media (max-width: 560px) { h1 { font-size: 32px; } .panel:not(.tpanel), .target, .detail { padding: 18px; } }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+
+/* a case's timeline. What people wrote stands out from what Gnosis noted */
+.time { list-style: none; margin: 0; padding: 0 0 0 8px; }
+.time li { position: relative; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 0 0 18px 22px; border-left: 2px solid var(--line); }
+.time li:last-child { border-color: transparent; padding-bottom: 0; }
+.time li::before { content: ''; position: absolute; left: -7px; top: 5px; width: 8px; height: 8px; border: 2px solid var(--control); border-radius: 50%; background: var(--bg); }
+.time .event::before { border-color: var(--cyan); background: var(--cyan); box-shadow: 0 0 10px var(--cyan); }
+.time .step > span:nth-child(2) { color: var(--soft); }

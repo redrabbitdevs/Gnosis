@@ -88,7 +88,13 @@ export interface SavedItem extends Ioc {
 }
 export type Access = 'owner' | 'edit' | 'view';
 export interface Share { person: string; name: string; edit: boolean }
-export interface CollectionView { access: Access; owner: string; everyone: { edit: boolean } | null; shares: Share[]; id: string; name: string; tlp: Tlp | null; at: number; now: number; checking: { lookup: string; waiting: number; total: number } | null; items: SavedItem[]; watch: Watch | null; /** Newest first. */ labels: LabelChange[] }
+export interface CollectionView { access: Access; owner: string; everyone: { edit: boolean } | null; shares: Share[]; id: string; name: string; tlp: Tlp | null; at: number; now: number; checking: { lookup: string; waiting: number; total: number } | null; items: SavedItem[]; watch: Watch | null; /** Newest first. */ labels: LabelChange[]; file: CaseFile | null }
+export type CaseStatus = 'Open' | 'In progress' | 'Closed';
+export const STATUSES: CaseStatus[] = ['Open', 'In progress', 'Closed'];
+export interface Task { id: string; text: string; /** Who it is for, or '' for nobody yet. */ person: string; name: string; done: number | null }
+/** A step was noticed by Gnosis; an event was written by a person, and `about` is the indicator it concerns. */
+export interface Event { id: string; at: number; by: string; kind: 'event' | 'step'; text: string; link: string; about: string }
+export interface CaseFile { status: CaseStatus; lead: string; leadName: string; summary: string; opened: number; closed: number | null; tasks: Task[]; /** Newest first. */ timeline: Event[]; /** Who can be given a task. Empty when alone. */ people: { id: string; name: string }[] }
 export interface LabelChange { at: number; by: string; was: Tlp | null; now: Tlp | null }
-export interface CollectionRow { access: Access; owner: string; shared: string; id: string; name: string; tlp: Tlp | null; count: number; worst: Verdict | null; changed: number; last: number | null; every: number; hit: string }
+export interface CollectionRow { access: Access; owner: string; shared: string; id: string; name: string; tlp: Tlp | null; count: number; worst: Verdict | null; changed: number; last: number | null; every: number; hit: string; /** Open tasks count for the person asking, and one more for leading an open case. */ file: { status: CaseStatus; lead: string; mine: number } | null }
 export interface SaveResult { saved: number; updated: number; waiting: number }

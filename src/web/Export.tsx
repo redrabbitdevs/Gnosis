@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import type { CollectionView, LookupView } from '../core/api.ts';
+import type { CaseFile, CollectionView, LookupView } from '../core/api.ts';
 import { build, isBad, stixRows, type ExportRow, type Format } from '../core/export.ts';
 import type { Tlp } from '../core/tlp.ts';
 import { sourceName } from './answers.tsx';
@@ -8,16 +8,20 @@ import { Failed, LabelPicker, plural } from './ui.tsx';
 
 const FORMATS: [Format, string, string, string][] = [
   ['text', 'Text', 'For an email, a ticket or a report', 'txt'],
+  ['ticket', 'Incident ticket', 'What to block, evidence and timeline, in Markdown', 'md'],
+  ['summary', 'Executive summary', 'One page without technical detail, in Markdown', 'md'],
   ['csv', 'CSV', 'For a spreadsheet', 'csv'],
   ['json', 'JSON', 'For a script or another tool', 'json'],
   ['stix', 'STIX 2.1', 'For a threat intelligence platform', 'stix.json'],
 ];
-interface Loaded { title: string; tlp: Tlp | null; rows: ExportRow[]; waiting: number }
+/** Written for people, so nothing in it should be clickable. */
+const prose = (f: Format) => f === 'text' || f === 'ticket' || f === 'summary';
+interface Loaded { title: string; tlp: Tlp | null; rows: ExportRow[]; waiting: number; file?: CaseFile | null }
 
 const flags = (replies: { source: string; answer: { status: string; summary: string } | null }[]) =>
   replies.filter((r) => r.answer?.status === 'Flagged').map((r) => ({ source: sourceName(r.source), summary: r.answer!.summary }));
 function fromCollection(c: CollectionView): Loaded {
-  return { title: c.name, tlp: c.tlp, waiting: 0, rows: c.items.map((i) => {
+  return { file: c.file, title: c.name, tlp: c.tlp, waiting: 0, rows: c.items.map((i) => {
     const { verdict, why, flagged, answered, replies, at } = i.records[0];
     const was = i.records.at(-1)!;
     return { id: i.id, type: i.type, value: i.value, verdict, why, flagged, answered, evidence: flags(replies), team: i.team, care: i.care.map((c) => c.name), note: i.note, tags: i.tags, saved: i.at, checked: at, changed: was.verdict !== verdict || was.flagged !== flagged };
@@ -50,7 +54,7 @@ export function Export({ from, id }: { from: 'collection' | 'lookup'; id: string
   const scopes = { all, bad: all.filter(isBad), changed: all.filter((r) => r.changed) };
   const rows = scopes[scope];
   const stix = format === 'stix';
-  const out = useMemo(() => data ? build(format, rows, { title: data.title, tlp, evidence, notes, defang: defang && !stix, now: Date.now() }) : '', [data, format, scope, evidence, notes, defang, tlp]);
+  const out = useMemo(() => data ? build(format, rows, { title: data.title, tlp, evidence, notes, defang: defang && !stix, file: data.file, now: Date.now() }) : '', [data, format, scope, evidence, notes, defang, tlp]);
   useEffect(() => setSaid(''), [out]);
 
   const back = <a href={from === 'collection' ? '#/collection/' + id : '#/lookup/' + id} className="small" style={{ alignSelf: 'flex-start' }}>Back to the {from === 'collection' ? 'collection' : 'results'}</a>;
@@ -59,9 +63,9 @@ export function Export({ from, id }: { from: 'collection' | 'lookup'; id: string
   const listed = stixRows(rows).length;
   const ready = (tlp !== 'TLP:RED' || ok) && rows.length > 0 && (!stix || listed > 0);
   const hint = stix ? `${plural(listed, 'indicator')} in the file. Importing tools may block whatever is listed, so only malicious, exploited, suspicious and team-confirmed ones are included. Team false positives are left out.`
-    : defang && format !== 'text' ? 'Indicators are defanged. Turn that off if another tool will read this file.'
-    : !defang && format === 'text' ? 'Links and addresses are live. Anyone reading this could click them.' : 'Nothing is sent anywhere. The file is made in your browser.';
-  const pick = (f: Format) => { setFormat(f); setDefang(f === 'text'); };
+    : defang && !prose(format) ? 'Indicators are defanged. Turn that off if another tool will read this file.'
+    : !defang && prose(format) ? 'Links and addresses are live. Anyone reading this could click them.' : 'Nothing is sent anywhere. The file is made in your browser.';
+  const pick = (f: Format) => { setFormat(f); setDefang(prose(f)); };
   async function copy() { try { await navigator.clipboard.writeText(out); setSaid('Copied.'); } catch { setSaid('Copying is blocked here. Select the text in the preview instead.'); } }
   function download() {
     const a = document.createElement('a');

@@ -242,6 +242,8 @@ export class Records {
   handOver(from: string, to: string) {
     this.db.prepare('UPDATE collection SET person = ? WHERE person = ?').run(to, from);
     this.db.prepare('DELETE FROM share WHERE person = ?').run(from);
+    this.db.prepare('UPDATE case_file SET lead = ? WHERE lead = ?').run('', from);
+    this.db.prepare('UPDATE case_task SET person = ? WHERE person = ? AND done IS NULL').run('', from);
     this.db.prepare("DELETE FROM source_key WHERE owner = ? AND owner <> 'shared'").run(from);
   }
   labelOf(id: string): Tlp | null { return (this.db.prepare('SELECT tlp FROM collection WHERE id = ?').get(id) as any)?.tlp ?? null; }
@@ -340,7 +342,7 @@ export class Records {
     const r = this.db.prepare('SELECT v.body, s.collection FROM verdict_record v JOIN saved_item s ON s.id = v.item WHERE v.id = ?').get(record) as any;
     return r && this.access(r.collection, who) ? (JSON.parse(r.body) as Snapshot).replies.find((x) => x.source === source)?.answer.scanners ?? [] : null;
   }
-  collection(id: string, who: string): Omit<CollectionView, 'watch'> | null {
+  collection(id: string, who: string): Omit<CollectionView, 'watch' | 'file'> | null {
     const access = this.access(id, who);
     if (!access) return null;
     const { person, ...c } = this.db.prepare('SELECT id, name, tlp, at, person FROM collection WHERE id = ?').get(id) as any;
@@ -352,7 +354,7 @@ export class Records {
     return { ...c, access, owner: this.name(person), everyone: all ? { edit: !!all.edit } : null, shares: shares.filter((x) => x !== all).map((x) => ({ person: x.person, name: this.name(x.person), edit: !!x.edit })), now: Date.now(), checking: run ? { ...run } : null, items,
       labels: (this.db.prepare('SELECT at, person, was, now FROM label_change WHERE collection = ? ORDER BY id DESC LIMIT 20').all(id) as any[]).map((l) => ({ at: l.at, by: this.name(l.person), was: l.was, now: l.now })) };
   }
-  collections(q: string, who: string): Omit<CollectionRow, 'every'>[] {
+  collections(q: string, who: string): Omit<CollectionRow, 'every' | 'file'>[] {
     const all = this.db.prepare('SELECT id, name, tlp, person FROM collection ORDER BY at DESC, rowid DESC').all() as any[];
     // only the verdict of the first and last record, without reading everything behind them
     const items = this.db.prepare(`SELECT s.value, s.note, s.tags,
