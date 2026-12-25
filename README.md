@@ -70,7 +70,7 @@ Gnosis only looks things up. It never submits a file or URL for scanning.
 
 | Verdict | When |
 | --- | --- |
-| Malicious | An exact abuse.ch listing, a malicious package entry in OSV or GitHub, 20 or more VirusTotal scanners, or two unrelated sources that flag it |
+| Malicious | An exact abuse.ch listing, an OSV or GitHub entry for a malicious or taken-over package, 20 or more VirusTotal scanners, or two unrelated sources that flag it |
 | Exploited | A CVE listed in CISA KEV or VulnCheck KEV |
 | Suspicious | One source flags it: 5 or more VirusTotal scanners, 50% AbuseIPDB confidence, a host with malware links on URLhaus, 3 MetaDefender scanners or 2 of its lists, a Triage score of 8, or another source's own bad rating |
 | No detections | At least one source knows it and none flag it |

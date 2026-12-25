@@ -18,7 +18,9 @@ export const vulncheck: Source = {
   ask: async (ioc, key, http) => readVulncheck(ioc, await getJson(http, 'https://api.vulncheck.com/v3/index/vulncheck-kev?cve=' + enc(ioc.value), { headers: { Authorization: 'Bearer ' + key, Accept: 'application/json' } })),
 };
 
-const MAL = (v: any) => /^MAL-/.test(v.id ?? '') || (v.aliases ?? []).some((a: string) => /^MAL-/.test(a));
+// CWE-506 is "embedded malicious code": a good package that was taken over, which often has no MAL- entry of its own
+const CWE = 'CWE-506';
+const MAL = (v: any) => [v.id, ...(v.aliases ?? [])].some((a) => /^MAL-/.test(a ?? '')) || !!v.database_specific?.cwe_ids?.includes(CWE);
 export function readOsv(ioc: Ioc, b: any): Answer {
   const all = (ioc.type === 'Package' ? b?.vulns ?? [] : b?.id ? [b] : []) as any[];
   if (!all.length) return { ...NONE, summary: ioc.type === 'Package' ? 'No known problems' : NONE.summary, raw: b };
@@ -26,7 +28,7 @@ export function readOsv(ioc: Ioc, b: any): Answer {
   const page = (id: string) => 'https://osv.dev/vulnerability/' + enc(id);
   const related = known('Same or related advisory', all.flatMap((v) => [v.id, ...(v.aliases ?? [])]).filter((x) => x !== ioc.value));
   if (bad) return { status: 'Flagged', strong: true, summary: 'Malicious package', note: bad.summary, facts: facts(['Listed', day(bad.published)]), link: page(bad.id), related, raw: b };
-  if (ioc.type === 'Package') return { status: 'Not flagged', summary: `${count(all.length, 'known weakness', 'known weaknesses')}, not malicious`, note: ioc.value.replace(/^pkg:[^/]+\/@/, '').includes('@') ? undefined : 'No version was given, so this counts every version.', facts: facts(['Advisories', list(all.map((v) => v.id), 8)]), related, raw: b };
+  if (ioc.type === 'Package') return { status: 'Not flagged', summary: `${count(all.length, 'known weakness', 'known weaknesses')}, none marked as malicious`, note: ioc.value.replace(/^pkg:[^/]+\/@/, '').includes('@') ? undefined : 'No version was given, so this counts every version.', facts: facts(['Advisories', list(all.map((v) => v.id), 8)]), related, raw: b };
   const v = all[0];
   return { status: 'Not flagged', summary: v.summary || 'Weakness, not malware', facts: facts(['Packages', list((v.affected ?? []).map((a: any) => a.package && `${a.package.ecosystem}: ${a.package.name}`))], ['Published', day(v.published)], ['Also known as', list(v.aliases ?? [])]), link: page(v.id), related, raw: b };
 }
@@ -40,7 +42,7 @@ export const osv: Source = {
 export function readGithub(ioc: Ioc, b: any): Answer {
   const v = Array.isArray(b) ? b[0] : b;
   if (!v?.ghsa_id) return { ...NONE, raw: b };
-  const mal = v.type === 'malware';
+  const mal = v.type === 'malware' || !!v.cwes?.some((c: any) => c.cwe_id === CWE);
   const p = (v.vulnerabilities ?? []) as any[];
   return {
     // a weakness has no good or bad about it, so only malware counts toward a verdict for a CVE
@@ -52,7 +54,7 @@ export function readGithub(ioc: Ioc, b: any): Answer {
 }
 export const github: Source = {
   id: 'github', name: 'GitHub Advisories', key: 'github', optional: true, judges: true, family: 'advisories', freshHours: 24, perMinute: 10, types: ['Advisory', 'CVE'],
-  ask: async (ioc, key, http) => readGithub(ioc, await getJson(http, 'https://api.github.com/advisories' + (ioc.type === 'CVE' ? '?cve_id=' : '/') + enc(ioc.value), { headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'Gnosis', ...(key ? { Authorization: 'Bearer ' + key } : {}) } })),
+  ask: async (ioc, key, http) => readGithub(ioc, await getJson(http, 'https://api.github.com/advisories' + (ioc.type === 'CVE' ? '?cve_id=' : '/') + enc(ioc.value), { headers: { Accept: 'application/vnd.github+json', ...(key ? { Authorization: 'Bearer ' + key } : {}) } })),
 };
 
 export function readNvd(ioc: Ioc, b: any): Answer {

@@ -119,7 +119,8 @@ export const rdap: Source = {
     let p = ioc.value.split('.');
     if (p.length > 4) p = p.slice(-4);
     for (; p.length > 1; p = p.slice(1)) {
-      const b = await get('domain/' + enc(p.join('.')));
+      // some registries call a longer name a bad request instead of saying that they do not have it
+      const b = await get('domain/' + enc(p.join('.'))).catch((e) => { if (p.length > 2 && /^Refused/.test(e.message)) return null; throw e; });
       if (b) return readRdap(ioc, b);
     }
     return readRdap(ioc, null);
@@ -149,7 +150,7 @@ export function readHibp(_: Ioc, b: any): Answer {
 }
 export const hibp: Source = {
   id: 'hibp', name: 'Have I Been Pwned', key: 'hibp', judges: false, freshHours: 24, types: ['Email'],
-  ask: async (ioc, key, http) => readHibp(ioc, await getJson(http, `https://haveibeenpwned.com/api/v3/breachedaccount/${enc(ioc.value)}?truncateResponse=false`, { headers: { 'hibp-api-key': key, 'User-Agent': 'Gnosis' } })),
+  ask: async (ioc, key, http) => readHibp(ioc, await getJson(http, `https://haveibeenpwned.com/api/v3/breachedaccount/${enc(ioc.value)}?truncateResponse=false`, { headers: { 'hibp-api-key': key } })),
 };
 
 export function readYaraify(_: Ioc, b: any): Answer {
