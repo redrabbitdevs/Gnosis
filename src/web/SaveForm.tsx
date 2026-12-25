@@ -1,15 +1,15 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import type { CollectionRow, Row, SaveResult } from '../core/api.ts';
-import type { Tlp } from '../core/tlp.ts';
+import { raises, type Tlp } from '../core/tlp.ts';
 import { call } from './data.ts';
 import { Failed, LabelPicker, plural } from './ui.tsx';
 
 /** One form for saving, whether it is opened for everything or for one indicator. */
-export function SaveForm({ lookup, rows, one, start, onClose }: { lookup: string; rows: Row[]; one: Row; start: 'all' | 'one'; onClose: (saved: boolean) => void }) {
+export function SaveForm({ lookup, rows, one, start, from, onClose }: { lookup: string; rows: Row[]; one: Row; start: 'all' | 'one'; from: Tlp | null; onClose: (saved: boolean) => void }) {
   const [list, setList] = useState<CollectionRow[] | null>(null);
   const [scope, setScope] = useState(start);
   const [into, setInto] = useState('');
-  const [tlp, setTlp] = useState<Tlp | null>(null);
+  const [tlp, setTlp] = useState<Tlp | null>(from);
   const [error, setError] = useState('');
   const [done, setDone] = useState<{ id: string; text: string } | null>(null);
   const box = useRef<HTMLElement>(null);
@@ -47,6 +47,7 @@ export function SaveForm({ lookup, rows, one, start, onClose }: { lookup: string
             <label className="field" style={{ flex: '2 1 220px' }}>Note (optional)<input name="note" maxLength={5000} className="input" autoComplete="off" /></label>
           </div>
           {into === 'new' && <LabelPicker value={tlp} onPick={setTlp} />}
+          {into !== 'new' && raises(from, list?.find((c) => c.id === into)?.tlp ?? null) && <p className="small">These came with {from}, so the collection gets that label too.</p>}
           <p className="small soft">The verdict, its reason and every answer are saved as they are now.{waiting > 0 && ` ${plural(waiting, 'indicator is', 'indicators are')} still waiting for an answer and will be left out.`}</p>
           {error && <Failed text={error} />}
           <div className="row"><button className="btn cta" disabled={!list || waiting === chosen.length}>Save {waiting < chosen.length ? plural(chosen.length - waiting, 'indicator') : ''}</button><button type="button" className="btn" onClick={() => onClose(false)}>Cancel</button></div>

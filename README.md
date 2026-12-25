@@ -63,6 +63,10 @@ Gnosis only looks things up. It never submits a file or URL for scanning.
 
 None of these means "safe".
 
+## Pull from a report
+
+Paste an email or article, or choose a PDF, Word, email, web page or text file. The file is read in your browser and never uploaded; only the indicators you choose are looked up. File names, version numbers and ordinary links are left out, each with the reason. A TLP label in the report carries over to anything you save from it.
+
 ## Collections
 
 Saving keeps a full copy of each verdict: the reason, the rule, every source's answer and every VirusTotal scanner. It stays when the lookup is deleted after 90 days. **Check again** asks every source once more, adds a new record next to the old one, and shows what changed.

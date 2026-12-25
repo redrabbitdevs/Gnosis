@@ -15,7 +15,7 @@ class Bad extends Error {
   status: number;
   constructor(status: number, message: string) { super(message); this.status = status; }
 }
-const MIME: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.woff': 'font/woff' };
+const MIME: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.woff': 'font/woff' };
 const SAFE = {
   'Content-Security-Policy': "default-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
   'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer', 'Cross-Origin-Opener-Policy': 'same-origin',
@@ -43,7 +43,7 @@ export function view(store: Store, id: string): LookupView | null {
       seen: store.earlier(ioc, l.at).map((e) => ({ lookup: e.lookup, at: e.at, verdict: judge(store.replies(e.lookup, e.pos)).verdict })),
     };
   });
-  return { id, at: l.at, now: Date.now(), waiting, total, rows };
+  return { id, at: l.at, tlp: l.tlp, now: Date.now(), waiting, total, rows };
 }
 
 function history(store: Store, text: string): HistoryRow[] {
@@ -112,7 +112,7 @@ export function createApp(store: Store, runner: Runner, opts: { web?: string; ho
       const { asks } = parse(b.text, choices, { hold: store.hold().map((h) => h.value), blocked: (t) => blocked(t, keys) });
       if (!asks.length) throw new Bad(400, 'Nothing to look up');
       if (asks.length > MAX_ITEMS) throw new Bad(400, `Up to ${MAX_ITEMS} indicators at a time. This has ${asks.length}.`);
-      const lookup = store.create(asks, (t: IocType) => SOURCES.filter((s) => s.types.includes(t) && (!s.key || keys.includes(s.key))).map((s) => s.id));
+      const lookup = store.create(asks, (t: IocType) => SOURCES.filter((s) => s.types.includes(t) && (!s.key || keys.includes(s.key))).map((s) => s.id), { tlp: label(b.tlp) });
       runner.add(store.waiting(lookup));
       return { id: lookup };
     }

@@ -8,3 +8,7 @@ export const TLP: Record<Tlp, { means: string; stix: string }> = {
   'TLP:CLEAR': { means: 'Anyone. No limit on sharing.', stix: '94868c89-83c2-464b-929b-a1a8aa3c8487' },
 };
 export const isTlp = (v: unknown): v is Tlp => typeof v === 'string' && Object.hasOwn(TLP, v);
+const STRICT = Object.keys(TLP) as Tlp[];
+/** Whether adding something labelled `from` means `to` has to become stricter. Without a label counts as stricter than CLEAR, and looser than the rest. */
+export const raises = (from: Tlp | null, to: Tlp | null): from is Tlp =>
+  !!from && (to ? STRICT.indexOf(from) < STRICT.indexOf(to) : from !== 'TLP:CLEAR');

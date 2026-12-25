@@ -25,7 +25,7 @@ function fromCollection(c: CollectionView): Loaded {
 }
 function fromLookup(l: LookupView): Loaded {
   const done = l.rows.filter((r) => r.replies.every((x) => x.answer));
-  return { title: 'Lookup', tlp: null, waiting: l.rows.length - done.length, rows: done.map((r) => ({
+  return { title: 'Lookup', tlp: l.tlp, waiting: l.rows.length - done.length, rows: done.map((r) => ({
     id: crypto.randomUUID(), type: r.type, value: r.value, verdict: r.verdict, why: r.why, flagged: r.flagged, answered: r.answered, evidence: flags(r.replies), team: r.team, note: '', tags: [], saved: l.at,
     checked: Math.max(l.at, ...r.replies.map((x) => x.answer!.at)), changed: false,
   })) };

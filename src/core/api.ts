@@ -26,7 +26,7 @@ export interface Row extends Ioc {
   savedIn: { id: string; name: string }[];
   seen: { lookup: string; at: number; verdict: Verdict }[];
 }
-export interface LookupView { id: string; at: number; now: number; waiting: number; total: number; rows: Row[] }
+export interface LookupView { id: string; at: number; tlp: Tlp | null; now: number; waiting: number; total: number; rows: Row[] }
 export interface HistoryRow { id: string; at: number; count: number; first: string; tally: Partial<Record<Verdict, number>>; hits: { value: string; verdict: Verdict }[] }
 
 /** What people decided. It sits beside the sources' verdict and never replaces it. */
