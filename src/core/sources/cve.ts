@@ -38,10 +38,10 @@ export function readEpss(_: Ioc, body: any): Answer {
   };
 }
 export const kev: Source = {
-  id: 'kev', name: 'CISA KEV', judges: true, freshHours: 12, types: ['CVE'],
+  id: 'kev', web: true, name: 'CISA KEV', judges: true, freshHours: 12, types: ['CVE'],
   ask: async (ioc, _, http) => readKev(ioc, (await load(http)).get(ioc.value)),
 };
 export const epss: Source = {
-  id: 'epss', name: 'EPSS', judges: false, freshHours: 24, types: ['CVE'],
+  id: 'epss', web: true, name: 'EPSS', judges: false, freshHours: 24, types: ['CVE'],
   ask: async (ioc, _, http) => readEpss(ioc, await getJson(http, 'https://api.first.org/data/v1/epss?cve=' + encodeURIComponent(ioc.value))),
 };

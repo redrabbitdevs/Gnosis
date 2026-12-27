@@ -9,9 +9,14 @@ import { github, nvd, osv, vulncheck } from './vulns.ts';
 import { rule, type Ruling } from '../verdict.ts';
 import { adjust, STANDARD, type Policy } from '../policy.ts';
 
-export const SOURCES: Source[] = [threatfox, urlhaus, bazaar, virustotal, abuseipdb, kev, vulncheck, osv, github, kaspersky, metadefender, webrisk, hybrid, triage, greynoise, pulsedive, chainabuse, crowdsec,
+/** The GitHub Pages build, which has no server and asks from the visitor's browser. */
+export const PAGES = import.meta.env?.MODE === 'pages';
+/** Every source Gnosis knows. */
+export const ALL: Source[] = [threatfox, urlhaus, bazaar, virustotal, abuseipdb, kev, vulncheck, osv, github, kaspersky, metadefender, webrisk, hybrid, triage, greynoise, pulsedive, chainabuse, crowdsec,
   epss, nvd, rdap, ripestat, ipinfo, internetdb, censys, urlscan, otx, yaraify, hashlookup, hibp];
-export const sourceById = (id: string) => SOURCES.find((s) => s.id === id);
+/** The sources this version can ask. */
+export const SOURCES = ALL.filter((s) => !PAGES || s.web);
+export const sourceById = (id: string) => ALL.find((s) => s.id === id);
 
 /** The verdict for one indicator, from each source's id and answer. */
 export function judge<T extends { source: string; answer: Answer | null }>(ioc: Ioc, all: T[], p: Policy = STANDARD, version = 0, now = Date.now()): { ruling: Ruling; replies: T[] } {
@@ -48,7 +53,7 @@ export const isKeyId = (s: string): s is KeyId => Object.hasOwn(KEYS, s);
 /** Why a type cannot be looked up with these keys, or '' if at least one source can take it. */
 export function blocked(type: IocType, have: KeyId[]): string {
   const able = SOURCES.filter((s) => s.types.includes(type));
-  if (!able.length) return 'Recognized, but no source covers it yet';
+  if (!able.length) return ALL.some((s) => s.types.includes(type)) ? 'Only Gnosis on your computer can look this up' : 'Recognized, but no source covers it yet';
   if (able.some((s) => !s.key || s.optional || have.includes(s.key))) return '';
   const names = [...new Set(able.map((s) => KEYS[s.key!].name))];
   return `Add a key for ${names.length > 3 ? names.slice(0, 2).join(', ') + ' or another source' : names.length > 1 ? names.slice(0, -1).join(', ') + ' or ' + names.at(-1) : names[0]} to look this up`;

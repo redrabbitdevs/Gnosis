@@ -17,7 +17,7 @@ export function readOtx(ioc: Ioc, b: any): Answer {
 }
 const otxType = ({ type, value }: Ioc) => type === 'Domain' ? (value.split('.').length > 2 ? 'hostname' : 'domain') : type === 'URL' ? 'url' : type === 'CVE' ? 'cve' : /^IP/.test(type) ? type : 'file';
 export const otx: Source = {
-  id: 'otx', name: 'AlienVault OTX', key: 'otx', judges: false, freshHours: 24, types: ['IPv4', 'IPv6', 'Domain', 'URL', 'MD5', 'SHA-1', 'SHA-256', 'CVE'],
+  id: 'otx', web: true, name: 'AlienVault OTX', key: 'otx', judges: false, freshHours: 24, types: ['IPv4', 'IPv6', 'Domain', 'URL', 'MD5', 'SHA-1', 'SHA-256', 'CVE'],
   ask: async (ioc, key, http) => readOtx(ioc, await getJson(http, `https://otx.alienvault.com/api/v1/indicators/${otxType(ioc)}/${enc(ioc.value)}/general`, { headers: { 'X-OTX-API-KEY': key } })),
 };
 
@@ -50,7 +50,7 @@ export function readInternetDb(ioc: Ioc, b: any): Answer {
   });
 }
 export const internetdb: Source = {
-  id: 'internetdb', name: 'Shodan InternetDB', judges: false, freshHours: 72, perMinute: 60, types: ['IPv4', 'IPv6'],
+  id: 'internetdb', web: true, name: 'Shodan InternetDB', judges: false, freshHours: 72, perMinute: 60, types: ['IPv4', 'IPv6'],
   ask: async (ioc, _, http) => readInternetDb(ioc, await getJson(http, 'https://internetdb.shodan.io/' + enc(ioc.value))),
 };
 
@@ -79,7 +79,7 @@ export function readIpinfo(_: Ioc, b: any): Answer {
   return info({ summary: [b.as_name, b.country].filter(Boolean).join(', '), facts: facts(['Network', b.asn], ['Owner site', b.as_domain], ['Continent', b.continent]), related: known('Its network', [b.asn]), raw: b });
 }
 export const ipinfo: Source = {
-  id: 'ipinfo', name: 'IPinfo Lite', key: 'ipinfo', judges: false, freshHours: 168, types: ['IPv4', 'IPv6'],
+  id: 'ipinfo', web: true, name: 'IPinfo Lite', key: 'ipinfo', judges: false, freshHours: 168, types: ['IPv4', 'IPv6'],
   ask: async (ioc, key, http) => readIpinfo(ioc, await getJson(http, 'https://api.ipinfo.io/lite/' + enc(ioc.value), { headers: { Authorization: 'Bearer ' + key } })),
 };
 
@@ -94,7 +94,7 @@ export function readRipe(ioc: Ioc, b: any): Answer {
   return info({ summary: as.map((a) => (a.holder ? `${a.holder} (AS${a.asn})` : 'AS' + (a.asn ?? a))).join(', '), facts: facts(['Range', d.resource]), link: 'https://stat.ripe.net/' + enc(ioc.value), related: [...known('Its network', as.map((a) => 'AS' + (a.asn ?? a))), ...known('Its range', d.resource?.includes('/') && d.resource !== ioc.value ? [d.resource] : [])], raw: b });
 }
 export const ripestat: Source = {
-  id: 'ripestat', name: 'RIPEstat', judges: false, freshHours: 72, perMinute: 60, types: ['IPv4', 'IPv6', 'IP range', 'ASN'],
+  id: 'ripestat', web: true, name: 'RIPEstat', judges: false, freshHours: 72, perMinute: 60, types: ['IPv4', 'IPv6', 'IP range', 'ASN'],
   ask: async (ioc, _, http) => readRipe(ioc, await getJson(http, `https://stat.ripe.net/data/${ioc.type === 'ASN' ? 'as' : 'prefix'}-overview/data.json?sourceapp=gnosis&resource=${enc(ioc.value)}`)),
 };
 
@@ -110,7 +110,7 @@ export function readRdap(ioc: Ioc, b: any): Answer {
   });
 }
 export const rdap: Source = {
-  id: 'rdap', name: 'Registration (RDAP)', judges: false, freshHours: 72, perMinute: 30, types: ['Domain', 'ASN'],
+  id: 'rdap', web: true, name: 'Registration (RDAP)', judges: false, freshHours: 72, perMinute: 30, types: ['Domain', 'ASN'],
   async ask(ioc, _, http) {
     // rdap.org sends each question on to the registry that holds the answer
     const get = (p: string) => getJson(http, 'https://rdap.org/' + p, { redirect: 'follow', headers: { Accept: 'application/rdap+json' } });

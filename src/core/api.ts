@@ -17,7 +17,7 @@ export interface SessionView { on: boolean; me: Me | null; sso: boolean; passwor
 
 export interface Config {
   keys: Record<KeyId, { shared: KeySlot | null; mine: KeySlot | null }>;
-  hold: HoldEntry[]; /** The Pages version only: the address of the helper, or '' without one. */ helper?: string;
+  hold: HoldEntry[];
 }
 export interface HoldEntry { value: string; why: string; at: number }
 export interface SourceReply {

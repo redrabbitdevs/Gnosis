@@ -33,7 +33,7 @@ export function readOsv(ioc: Ioc, b: any): Answer {
   return { status: 'Not flagged', summary: v.summary || 'Weakness, not malware', facts: facts(['Packages', list((v.affected ?? []).map((a: any) => a.package && `${a.package.ecosystem}: ${a.package.name}`))], ['Published', day(v.published)], ['Also known as', list(v.aliases ?? [])]), link: page(v.id), related, raw: b };
 }
 export const osv: Source = {
-  id: 'osv', name: 'OSV', judges: true, family: 'advisories', freshHours: 12, perMinute: 120, types: ['Package', 'Advisory'],
+  id: 'osv', web: true, name: 'OSV', judges: true, family: 'advisories', freshHours: 12, perMinute: 120, types: ['Package', 'Advisory'],
   ask: async (ioc, _, http) => readOsv(ioc, ioc.type === 'Package'
     ? await getJson(http, 'https://api.osv.dev/v1/query', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ package: { purl: ioc.value.replace(/[?#].*$/, '') } }) })
     : await getJson(http, 'https://api.osv.dev/v1/vulns/' + enc(ioc.value))),
@@ -53,7 +53,7 @@ export function readGithub(ioc: Ioc, b: any): Answer {
   };
 }
 export const github: Source = {
-  id: 'github', name: 'GitHub Advisories', key: 'github', optional: true, judges: true, family: 'advisories', freshHours: 24, perMinute: 10, types: ['Advisory', 'CVE'],
+  id: 'github', web: true, name: 'GitHub Advisories', key: 'github', optional: true, judges: true, family: 'advisories', freshHours: 24, perMinute: 10, types: ['Advisory', 'CVE'],
   ask: async (ioc, key, http) => readGithub(ioc, await getJson(http, 'https://api.github.com/advisories' + (ioc.type === 'CVE' ? '?cve_id=' : '/') + enc(ioc.value), { headers: { Accept: 'application/vnd.github+json', ...(key ? { Authorization: 'Bearer ' + key } : {}) } })),
 };
 
@@ -70,7 +70,7 @@ export function readNvd(ioc: Ioc, b: any): Answer {
   };
 }
 export const nvd: Source = {
-  id: 'nvd', name: 'NVD', key: 'nvd', optional: true, judges: false, freshHours: 24, perMinute: 8, types: ['CVE'],
+  id: 'nvd', web: true, name: 'NVD', key: 'nvd', optional: true, judges: false, freshHours: 24, perMinute: 8, types: ['CVE'],
   async ask(ioc, key, http) {
     try { return readNvd(ioc, await getJson(http, 'https://services.nvd.nist.gov/rest/json/cves/2.0?cveId=' + enc(ioc.value), key ? { headers: { apiKey: key } } : {})); }
     // NVD answers 403 when it is asked too often, and that is not about the key

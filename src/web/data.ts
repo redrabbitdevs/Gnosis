@@ -1,8 +1,8 @@
 import type { Config } from '../core/api.ts';
+import { PAGES, SOURCES } from '../core/sources/index.ts';
 import type { KeyId } from '../core/types.ts';
 
-/** The GitHub Pages build has no server. It keeps everything in the browser and asks through a helper. */
-export const PAGES = import.meta.env.MODE === 'pages';
+export { PAGES };
 
 const waiting = new Map<number, [(out: any) => void, (e: Error) => void]>();
 let backend: Worker | null = null;
@@ -35,10 +35,12 @@ export async function call<T>(method: string, path: string, body?: unknown): Pro
 export const getConfig = (): Promise<Config> => call('GET', 'config');
 export const addHold = (value: string, why: string): Promise<Config> => call('POST', 'hold', { value, why });
 export const dropHold = (value: string): Promise<Config> => call('DELETE', 'hold?value=' + encodeURIComponent(value));
-/** Without a helper, the Pages version recognizes and cleans indicators but cannot look them up. */
-export const offline = (c: Config) => PAGES && !c.helper;
 
-export const haveKeys = (c: Config): KeyId[] => (Object.keys(c.keys) as KeyId[]).filter((k) => c.keys[k].shared || c.keys[k].mine);
+/** Whether this version can use a key at all. */
+export const usable = (k: KeyId) => SOURCES.some((s) => s.key === k);
+const added = (c: Config) => (Object.keys(c.keys) as KeyId[]).filter((k) => c.keys[k].shared || c.keys[k].mine);
+export const haveKeys = (c: Config): KeyId[] => added(c).filter(usable);
+export const unusable = (c: Config): KeyId[] => added(c).filter((k) => !usable(k));
 
 export const dateTime = (t: number) => new Date(t).toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
 export function ago(t: number, now: number): string {
