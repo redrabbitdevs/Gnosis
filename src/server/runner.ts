@@ -118,7 +118,8 @@ export class Runner {
       this.tries.set(id, n);
       if (err.kind === 'busy') { lane.pausedUntil = Date.now() + this.retryMs * 30; lane.queue.unshift(t); return; }
       const timer = setTimeout(() => { if (!this.closed) { lane.queue.push(t); this.pump(name); } }, this.retryMs * n);
-      timer.unref();
+      // a browser's timers have no unref
+      timer.unref?.();
       return;
     }
     this.tries.delete(id);

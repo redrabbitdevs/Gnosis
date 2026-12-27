@@ -1,4 +1,4 @@
-import { SOURCES } from '../core/sources/index.ts';
+import { ALL, SOURCES } from '../core/sources/index.ts';
 import type { IocType } from '../core/types.ts';
 
 const TYPES: [IocType, string, string][] = [
@@ -33,7 +33,7 @@ export function Types() {
             <tr role="row" key={t}>
               <th role="rowheader" scope="row" style={{ fontWeight: 600 }}>{t}</th>
               <td role="cell" data-label="Example"><span className="mono">{example}</span></td>
-              <td role="cell" data-label="Sources asked">{sources(t) || <span className="mute">None yet</span>}</td>
+              <td role="cell" data-label="Sources asked">{sources(t) || <span className="mute">{ALL.some((s) => s.types.includes(t)) ? 'Only on your computer' : 'None yet'}</span>}</td>
               <td role="cell" data-label="What comes back">{back || <span className="mute">Recognized only, for now</span>}</td>
             </tr>
           ))}</tbody>

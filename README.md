@@ -28,6 +28,12 @@ Or with Docker:
 docker compose up --build
 ```
 
+Or with Docker, without downloading the code first:
+
+```bash
+docker build -t gnosis https://github.com/redrabbitdevs/Gnosis.git#main && docker run -d --name gnosis --restart unless-stopped -p 127.0.0.1:8080:8080 -v gnosis:/data gnosis
+```
+
 Gnosis only answers on your own computer by default. Before opening it to a network, read [Using it as a team](#using-it-as-a-team).
 
 ## Sources
@@ -155,38 +161,9 @@ To back up, stop Gnosis and copy the whole data folder. Without `secret.key`, sa
 
 `npm run build:pages` makes a version without a server. Lookups, collections and settings stay in the visitor's browser. It has no accounts or sharing, sends no messages, and rechecks only while it is open.
 
-To put it online, choose **GitHub Actions** as the source under Settings, Pages, then run the **Pages** workflow by hand. The site is public unless your GitHub plan allows private Pages, but on its own it only recognizes and cleans indicators.
+To put it online, choose **GitHub Actions** as the source under Settings, Pages, then run the **Pages** workflow by hand. The site is public unless your GitHub plan allows private Pages, and people add their own keys.
 
-To look things up from it, it needs a helper, because most sources refuse questions that come straight from a browser. The helper is a small Cloudflare Worker that runs in your own account. It keeps no records.
-
-1. In `helper/wrangler.jsonc`, check that `ORIGIN` is your Pages address without the path. In a fork, change it to your own.
-2. Put it online:
-
-```bash
-npx wrangler deploy --config helper/wrangler.jsonc
-```
-
-3. Make an invite code, and keep a copy:
-
-```bash
-openssl rand -hex 24
-```
-
-4. Store it in the helper. To let in several groups, enter several codes separated by spaces, so you can remove one later. Each code can ask shared keys 500 questions a day. Write `code:2000` to give one a different number:
-
-```bash
-npx wrangler secret put INVITE --config helper/wrangler.jsonc
-```
-
-5. Optionally add shared keys. The names are `KEY_` and one of `VIRUSTOTAL`, `ABUSEIPDB`, `ABUSECH`, `OPENTIP`, `METADEFENDER`, `GREYNOISE`, `PULSEDIVE`, `CROWDSEC`, `WEBRISK`, `HYBRID`, `TRIAGE`, `VULNCHECK`, `CHAINABUSE`, `OTX`, `URLSCAN`, `CENSYS`, `IPINFO`, `HIBP`, `GITHUB` or `NVD`:
-
-```bash
-npx wrangler secret put KEY_VIRUSTOTAL --config helper/wrangler.jsonc
-```
-
-6. Send people `https://your-name.github.io/repository/#/connect/<helper address>/<invite code>`. Anyone with this link can use the shared keys.
-
-People can also add their own keys. Those are kept unencrypted in their browser, and pass through the helper with each question.
+It asks each source straight from the visitor's browser, so it can only use the ones that allow that: CISA KEV, EPSS, NVD, GitHub Advisories, OSV, RDAP, RIPEstat, Shodan InternetDB, AlienVault OTX, IPinfo Lite and Google Web Risk. VirusTotal, abuse.ch, AbuseIPDB and the others refuse websites, so they need Gnosis on a computer or server. Keys are kept unencrypted in the visitor's browser and are only sent to the source they belong to.
 
 ## Working on it
 
@@ -198,4 +175,4 @@ npm run dev
 npm test
 ```
 
-`src/core` holds everything both versions share: identification, sources and verdict rules. Each source is one file in `src/core/sources`. `src/server` is the local server, and most of it also runs in the browser for the Pages version. `helper` is the Cloudflare Worker, and `src/web` is the screens.
+`src/core` holds everything both versions share: identification, sources and verdict rules. Each source is one file in `src/core/sources`. `src/server` is the local server, and most of it also runs in the browser for the Pages version. `src/web` is the screens.

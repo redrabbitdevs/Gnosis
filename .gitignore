@@ -4,5 +4,3 @@ dist-pages/
 data/
 *.log
 .env
-.wrangler/
-.dev.vars

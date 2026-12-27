@@ -4,7 +4,7 @@ import { parse } from '../core/detect.ts';
 import { heldBy } from '../core/net.ts';
 import { addHold, dropHold, PAGES } from './data.ts';
 import { useMe } from './me.ts';
-import { Backup } from './Helper.tsx';
+import { Backup } from './Backup.tsx';
 import { Safety } from './Safety.tsx';
 import { Failed, plural } from './ui.tsx';
 

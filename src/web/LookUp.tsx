@@ -3,7 +3,7 @@ import type { Config } from '../core/api.ts';
 import { ALIKE, parse, type Choices } from '../core/detect.ts';
 import { blocked } from '../core/sources/index.ts';
 import type { IocType } from '../core/types.ts';
-import { call, haveKeys, offline } from './data.ts';
+import { call, haveKeys, PAGES, unusable } from './data.ts';
 import { Failed, plural, Shield } from './ui.tsx';
 
 // kept while moving between screens, and gone when the tab closes
@@ -13,13 +13,12 @@ export function LookUp({ config }: { config: Config }) {
   const [state, set] = useState(kept);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-  const [copied, setCopied] = useState('');
-  const update = (s: typeof kept) => { kept = s; set(s); setError(''); setCopied(''); };
+  const update = (s: typeof kept) => { kept = s; set(s); setError(''); };
   const { text, choices } = state;
-  const off = offline(config);
   const keys = haveKeys(config);
+  const unused = unusable(config);
   const { items, duplicates, asks } = useMemo(
-    () => parse(text, choices, { hold: config.hold.map((h) => h.value), blocked: (t) => off ? '' : blocked(t, keys) }),
+    () => parse(text, choices, { hold: config.hold.map((h) => h.value), blocked: (t) => blocked(t, keys) }),
     [text, choices, config],
   );
   const flip = (map: 'flip' | 'full', key: string) => update({ text, choices: { ...choices, [map]: { ...choices[map], [key]: !choices[map]?.[key] } } });
@@ -39,9 +38,6 @@ export function LookUp({ config }: { config: Config }) {
       location.hash = '#/lookup/' + id;
     } catch (e) { setError((e as Error).message); setBusy(false); }
   }
-  async function copy() {
-    try { await navigator.clipboard.writeText(asks.map((a) => a.value).join('\n')); setCopied('Copied.'); } catch { setCopied('Your browser did not allow copying.'); }
-  }
   const things = plural(asks.length, 'indicator');
 
   return (
@@ -55,26 +51,21 @@ export function LookUp({ config }: { config: Config }) {
           <h2><label htmlFor="iocs">Indicators</label></h2>
           <textarea id="iocs" spellCheck={false} autoComplete="off" value={text} onChange={(e) => update({ text: e.target.value, choices: { read: choices.read } })} />
           <div className="row">
-            {off
-              ? <button type="button" className="btn cta big" style={{ flex: '1 1 240px' }} disabled={!asks.length} onClick={copy}>Copy cleaned list</button>
-              : <button type="button" className="btn cta big" style={{ flex: '1 1 240px' }} disabled={!asks.length || busy} onClick={go}>{busy ? 'Starting' : 'Look up ' + things}</button>}
+            <button type="button" className="btn cta big" style={{ flex: '1 1 240px' }} disabled={!asks.length || busy} onClick={go}>{busy ? 'Starting' : 'Look up ' + things}</button>
             <button type="button" className="btn big" disabled={!text} onClick={() => update({ text: '', choices: {} })}>Clear</button>
           </div>
-          <p role="status" className="small mute">{copied || (off ? 'Nothing you paste leaves your browser.' : 'Results appear as each source answers. Large batches wait their turn when a source limits its pace.')}</p>
+          <p className="small mute">Results appear as each source answers. Large batches wait their turn when a source limits its pace.</p>
           {error && <Failed text={error} />}
           {held > 0 && <p className="note"><Shield /><span>{plural(held, 'indicator is', 'indicators are')} held back and will not be sent anywhere. <a href="#/settings">See the list</a></span></p>}
-          {off && <div className="box stack" style={{ gap: 8 }}>
-            <p><b>Lookups are off, because no helper is connected.</b> {keys.length ? `Your ${plural(keys.length, 'key is', 'keys are')} saved, but a website may not ask most sources by itself.` : 'A website may not ask most sources by itself, so a helper asks for you.'}</p>
-            <a href="#/keys">Connect a helper</a>
-          </div>}
-          {!off && <div className="between small">
+          <div className="between small">
             <p className="soft">Asks every source you have a key for. Nothing is submitted for scanning.</p>
             <a href="#/keys">{keys.length ? plural(keys.length, 'key') + ' added' : 'Add your first key'}</a>
-          </div>}
+          </div>
+          {PAGES && <p className="box small">This site cannot ask VirusTotal, abuse.ch, AbuseIPDB and some others{unused.length ? `, so ${plural(unused.length, 'key')} you added ${unused.length === 1 ? 'is' : 'are'} not used here` : ''}. <a href="#/keys">Run Gnosis on your computer</a> to ask them all.</p>}
         </section>
         <section className="panel stack" aria-label="Detected indicators" style={{ flex: '1.4 1 520px' }}>
           <div aria-live="polite" className="between">
-            <h2>{items.length ? `${asks.length} ${off ? 'recognized' : 'to look up'}${skipped ? `, ${skipped} skipped` : ''}` : 'Nothing detected yet'}</h2>
+            <h2>{items.length ? `${asks.length} to look up${skipped ? `, ${skipped} skipped` : ''}` : 'Nothing detected yet'}</h2>
             {duplicates > 0 && <span className="small mute">{plural(duplicates, 'duplicate')} removed</span>}
           </div>
           {types.length > 0 && <div className="row">{types.map(([t, n]) => <span className="count" key={t}>{t}<b>{n}</b></span>)}</div>}

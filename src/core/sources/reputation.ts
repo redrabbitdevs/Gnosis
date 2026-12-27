@@ -116,7 +116,7 @@ export function readWebRisk(_: Ioc, b: any): Answer {
   return t.length ? { status: 'Flagged', summary: list(t.map((x) => RISK[x] ?? x)), raw: b } : { ...NONE, summary: 'Not listed', raw: b };
 }
 export const webrisk: Source = {
-  id: 'webrisk', name: 'Google Web Risk', key: 'webrisk', judges: true, freshHours: 6, types: ['URL'],
+  id: 'webrisk', web: true, name: 'Google Web Risk', key: 'webrisk', judges: true, freshHours: 6, types: ['URL'],
   ask: async (ioc, key, http) => readWebRisk(ioc, await getJson(http, 'https://webrisk.googleapis.com/v1/uris:search?' + new URLSearchParams([...Object.keys(RISK).map((t) => ['threatTypes', t]), ['uri', ioc.value]]), { headers: { 'x-goog-api-key': key } })),
 };
 
