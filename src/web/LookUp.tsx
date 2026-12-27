@@ -60,10 +60,13 @@ export function LookUp({ config }: { config: Config }) {
               : <button type="button" className="btn cta big" style={{ flex: '1 1 240px' }} disabled={!asks.length || busy} onClick={go}>{busy ? 'Starting' : 'Look up ' + things}</button>}
             <button type="button" className="btn big" disabled={!text} onClick={() => update({ text: '', choices: {} })}>Clear</button>
           </div>
-          <p role="status" className="small mute">{copied || (off ? 'This version recognizes and cleans indicators. Nothing you paste leaves your browser.' : 'Results appear as each source answers. Large batches wait their turn when a source limits its pace.')}</p>
+          <p role="status" className="small mute">{copied || (off ? 'Nothing you paste leaves your browser.' : 'Results appear as each source answers. Large batches wait their turn when a source limits its pace.')}</p>
           {error && <Failed text={error} />}
           {held > 0 && <p className="note"><Shield /><span>{plural(held, 'indicator is', 'indicators are')} held back and will not be sent anywhere. <a href="#/settings">See the list</a></span></p>}
-          {off && <a className="small" href="#/keys">Connect a helper to look them up</a>}
+          {off && <div className="box stack" style={{ gap: 8 }}>
+            <p><b>Lookups are off, because no helper is connected.</b> {keys.length ? `Your ${plural(keys.length, 'key is', 'keys are')} saved, but a website may not ask most sources by itself.` : 'A website may not ask most sources by itself, so a helper asks for you.'}</p>
+            <a href="#/keys">Connect a helper</a>
+          </div>}
           {!off && <div className="between small">
             <p className="soft">Asks every source you have a key for. Nothing is submitted for scanning.</p>
             <a href="#/keys">{keys.length ? plural(keys.length, 'key') + ' added' : 'Add your first key'}</a>

@@ -30,6 +30,7 @@ export function Helper({ config, onConfig, connect }: { config: Config; onConfig
         </form>}
       {error && <Failed text={error} />}
       <p role="status" className="small soft">{said}</p>
+      {!config.helper && <p className="small">Nobody runs one yet? <a href="https://github.com/redrabbitdevs/Gnosis#github-pages-version" target="_blank" rel="noopener noreferrer">How to set up a helper<span className="sr"> (opens in a new tab)</span></a></p>}
     </section>
   );
 }

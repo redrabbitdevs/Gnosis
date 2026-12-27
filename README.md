@@ -159,7 +159,7 @@ To put it online, choose **GitHub Actions** as the source under Settings, Pages,
 
 To look things up from it, it needs a helper, because most sources refuse questions that come straight from a browser. The helper is a small Cloudflare Worker that runs in your own account. It keeps no records.
 
-1. In `helper/wrangler.jsonc`, set `ORIGIN` to your Pages address without the path, such as `https://your-name.github.io`.
+1. In `helper/wrangler.jsonc`, check that `ORIGIN` is your Pages address without the path. In a fork, change it to your own.
 2. Put it online:
 
 ```bash
