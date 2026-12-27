@@ -9,6 +9,6 @@
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Quota"] }],
   "vars": {
     // the address of your Pages site, without a path, such as https://your-name.github.io
-    "ORIGIN": ""
+    "ORIGIN": "https://redrabbitdevs.github.io"
   }
 }

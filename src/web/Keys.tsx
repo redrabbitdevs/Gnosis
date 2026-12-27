@@ -2,7 +2,7 @@ import { useState, type FormEvent } from 'react';
 import type { Config, KeySlot } from '../core/api.ts';
 import { KEYS, SOURCES } from '../core/sources/index.ts';
 import type { KeyId } from '../core/types.ts';
-import { call, PAGES } from './data.ts';
+import { call, offline, PAGES } from './data.ts';
 import { Helper } from './Helper.tsx';
 import { useMe } from './me.ts';
 import { Failed } from './ui.tsx';
@@ -69,7 +69,7 @@ export function Keys({ config, onConfig, connect }: { config: Config; onConfig: 
                 <th role="rowheader" scope="row"><span style={{ display: 'block', fontWeight: 600 }}>{KEYS[id].name}</span>{names.length > 1 && <span className="tiny mute" style={{ display: 'block' }}>One key for {names.join(', ')}</span>}{KEYS[id].note && <span className="tiny mute" style={{ display: 'block' }}>{KEYS[id].note}</span>}<a className="tiny" href={KEYS[id].signUp} target="_blank" rel="noopener noreferrer" aria-label={`Get a key: ${KEYS[id].name}, new tab`}>Get a key</a></th>
                 {cell(id, 'shared', shared)}
                 {cell(id, 'mine', mine)}
-                <td role="cell" data-label="Lookups use">{mine ? 'My key' : shared ? 'Shared key' : 'Off'}</td>
+                <td role="cell" data-label="Lookups use">{use && offline(config) ? 'Off until a helper is connected' : mine ? 'My key' : shared ? 'Shared key' : 'Off'}</td>
                 <td role="cell" data-label="Used today">{use ? `${use.used.toLocaleString('en-US')} of ${use.perDay.toLocaleString('en-US')}` : '0'}</td>
               </tr>
             );
