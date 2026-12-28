@@ -5,6 +5,8 @@ import { Runner } from '../server/runner.ts';
 import { Safe } from '../server/safe.ts';
 import { Watcher } from '../server/watch.ts';
 import { ALONE, Bad, routes } from '../server/routes.ts';
+import { askAll, SOURCES } from '../core/sources/index.ts';
+import { through } from './script.ts';
 import { SourceError, type Answer, type Ioc, type Source } from '../core/types.ts';
 
 // The GitHub Pages version runs the same code as the server, in the background of the tab, on a database that
@@ -28,6 +30,8 @@ function open(sqlite: Sqlite, db: Database): Db {
   };
 }
 
+const script = through((ask) => postMessage({ ask }));
+
 async function start() {
   const sqlite = await init();
   let pool: Awaited<ReturnType<Sqlite['installOpfsSAHPoolVfs']>>;
@@ -45,8 +49,8 @@ async function start() {
     const store = new Records(db, { lock: (t) => text.encode(t), unlock: (b) => new TextDecoder().decode(b) });
     store.keepRaw = false;
     const ask = async (source: Source, ioc: Ioc, key: string): Promise<Answer> => {
-      if (!source.web) throw new SourceError('down', 'Only answers Gnosis on your computer');
-      return source.ask(ioc, key, (u, i) => fetch(u, i));
+      if (!source.web && !SOURCES.includes(source)) throw new SourceError('down', 'Needs the Gnosis script');
+      return source.ask(ioc, key, source.web ? (u, i) => fetch(u, i) : script.http);
     };
     const runner = new Runner(store, undefined, undefined, ask);
     const safe = new Safe(store, (u, i) => fetch(u, i));
@@ -115,7 +119,10 @@ async function start() {
 
 const ready = start();
 ready.catch(() => {});
-onmessage = async ({ data: { n, method, path, body } }: MessageEvent) => {
+onmessage = async ({ data }: MessageEvent) => {
+  if (data.script) return askAll();
+  if (data.reply) return script.got(data.reply);
+  const { n, method, path, body } = data;
   try { postMessage({ n, out: await (await ready)(method, path, body) }); }
   catch (e) {
     if (!(e instanceof Bad)) console.error(e);

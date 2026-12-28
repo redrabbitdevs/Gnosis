@@ -1,11 +1,11 @@
 import { STANDARD, type Policy } from '../core/policy.ts';
-import { judge, sourceById, SOURCES } from '../core/sources/index.ts';
+import { judge, ALL, sourceById } from '../core/sources/index.ts';
 import { SERIOUS } from '../core/verdict.ts';
 import type { Agreement, Preview, RulesView } from '../core/api.ts';
 import type { Answer, Ioc, Verdict } from '../core/types.ts';
 import type { Records as Store } from './records.ts';
 
-export const JUDGES = SOURCES.filter((s) => s.judges).map((s) => s.id);
+export const JUDGES = ALL.filter((s) => s.judges).map((s) => s.id);
 const isBad = (v: Verdict) => SERIOUS.indexOf(v) < 3;
 type Seen = { source: string; answer: Answer | null }[];
 

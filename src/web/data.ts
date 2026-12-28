@@ -1,5 +1,5 @@
 import type { Config } from '../core/api.ts';
-import { PAGES, SOURCES } from '../core/sources/index.ts';
+import { ALL, askAll, PAGES, SOURCES } from '../core/sources/index.ts';
 import type { KeyId } from '../core/types.ts';
 
 export { PAGES };
@@ -7,10 +7,28 @@ export { PAGES };
 const waiting = new Map<number, [(out: any) => void, (e: Error) => void]>();
 let backend: Worker | null = null;
 let count = 0;
-function local<T>(method: string, path: string, body?: unknown): Promise<T> {
+
+/** Whether the Gnosis script is installed in this browser, so every source can be asked. */
+export const scripted = () => SOURCES.length === ALL.length;
+const page = (m: object) => window.postMessage({ gnosis: 'page', ...m }, location.origin);
+/** The script answers at once if it is there. It is not waited for much longer than that. */
+const looked = !PAGES ? null : new Promise<void>((done) => {
+  addEventListener('message', ({ data, origin, source }) => {
+    if (origin !== location.origin || source !== window || data?.gnosis !== 'script') return;
+    if (!data.ready) return backend?.postMessage({ reply: data });
+    if (!scripted()) { askAll(); backend?.postMessage({ script: true }); dispatchEvent(new Event('gnosis-script')); }
+    done();
+  });
+  page({ hello: 1 });
+  setTimeout(done, 300);
+});
+
+async function local<T>(method: string, path: string, body?: unknown): Promise<T> {
+  await looked;
   if (!backend) {
     backend = new Worker(new URL('./backend.ts', import.meta.url), { type: 'module' });
-    backend.onmessage = ({ data }) => { const w = waiting.get(data.n); waiting.delete(data.n); if (data.error) w?.[1](new Error(data.error)); else w?.[0](data.out); };
+    if (scripted()) backend.postMessage({ script: true });
+    backend.onmessage = ({ data }) => { if (data.ask) return page(data.ask); const w = waiting.get(data.n); waiting.delete(data.n); if (data.error) w?.[1](new Error(data.error)); else w?.[0](data.out); };
     backend.onerror = () => { for (const [, no] of waiting.values()) no(new Error('This browser could not start Gnosis. Update it, or try another one.')); waiting.clear(); };
     navigator.storage?.persist?.();
   }

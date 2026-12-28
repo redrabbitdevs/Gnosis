@@ -163,7 +163,7 @@ To back up, stop Gnosis and copy the whole data folder. Without `secret.key`, sa
 
 To put it online, choose **GitHub Actions** as the source under Settings, Pages, then run the **Pages** workflow by hand. The site is public unless your GitHub plan allows private Pages, and people add their own keys.
 
-It asks each source straight from the visitor's browser, so it can only use the ones that allow that: CISA KEV, EPSS, NVD, GitHub Advisories, OSV, RDAP, RIPEstat, Shodan InternetDB, AlienVault OTX, IPinfo Lite and Google Web Risk. VirusTotal, abuse.ch, AbuseIPDB and the others refuse websites, so they need Gnosis on a computer or server. Keys are kept unencrypted in the visitor's browser and are only sent to the source they belong to.
+It asks each source straight from the visitor's browser, so without anything else it can only use the ones that allow that: CISA KEV, EPSS, NVD, GitHub Advisories, OSV, RDAP, RIPEstat, Shodan InternetDB, AlienVault OTX, IPinfo Lite and Google Web Risk. VirusTotal, abuse.ch, AbuseIPDB and the others refuse websites. To ask those too, people install the script in `addon/gnosis.user.js` with Violentmonkey or Tampermonkey, which the site offers under **API keys**. It only reaches the lookup addresses listed in it, and sends no cookies. In a fork, change the addresses at its top to your own site. Raise its `@version` with every change, so browsers update it. Keys are kept unencrypted in the visitor's browser and are only sent to the source they belong to.
 
 ## Working on it
 
