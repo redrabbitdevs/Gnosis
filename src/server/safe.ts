@@ -44,7 +44,8 @@ export class Safe {
         if (s) {
           const size = s.hi - s.lo + 1n;
           if (!l.nets.has(key(s.v, size))) l.nets.set(key(s.v, size), new Set());
-          l.nets.get(key(s.v, size))!.add(s.lo);
+          // counted in blocks: whole IPv6 numbers end in the same zeros, which makes a large Set of them take many seconds
+          l.nets.get(key(s.v, size))!.add(s.lo / size);
         } else if (/^[0-9a-f]{32,128}$/i.test(v)) l.exact.add(v.toLowerCase());
         else l.hosts.add(v.toLowerCase().replace(/^\.|\.$/g, ''));
       }
@@ -72,7 +73,7 @@ export class Safe {
     return GROUPS.filter((g) => !off.has(g.id)).flatMap((g) => {
       const l = this.groups.get(g.id)!;
       const name = names.find((n) => l.hosts.has(n));
-      const hit = net ? [...l.nets].some(([k, set]) => { const [v, s] = k.split('/'); const size = BigInt(s); return +v === net.v && net.hi - net.lo < size && set.has((net.lo / size) * size); })
+      const hit = net ? [...l.nets].some(([k, set]) => { const [v, s] = k.split('/'); const size = BigInt(s); return +v === net.v && net.hi - net.lo < size && set.has(net.lo / size); })
         : names.length ? !!name : l.exact.has(value.toLowerCase());
       return hit ? [{ name: g.name, means: g.means, match: name && name !== host ? name : '' }] : [];
     });

@@ -14,8 +14,9 @@ export const PAGES = import.meta.env?.MODE === 'pages';
 /** Every source Gnosis knows. */
 export const ALL: Source[] = [threatfox, urlhaus, bazaar, virustotal, abuseipdb, kev, vulncheck, osv, github, kaspersky, metadefender, webrisk, hybrid, triage, greynoise, pulsedive, chainabuse, crowdsec,
   epss, nvd, rdap, ripestat, ipinfo, internetdb, censys, urlscan, otx, yaraify, hashlookup, hibp];
-/** The sources this version can ask. */
-export const SOURCES = ALL.filter((s) => !PAGES || s.web);
+/** The sources this version can ask. A website can only ask some, until the Gnosis script is there. */
+export let SOURCES = ALL.filter((s) => !PAGES || s.web);
+export const askAll = () => { SOURCES = ALL; };
 export const sourceById = (id: string) => ALL.find((s) => s.id === id);
 
 /** The verdict for one indicator, from each source's id and answer. */
@@ -53,7 +54,7 @@ export const isKeyId = (s: string): s is KeyId => Object.hasOwn(KEYS, s);
 /** Why a type cannot be looked up with these keys, or '' if at least one source can take it. */
 export function blocked(type: IocType, have: KeyId[]): string {
   const able = SOURCES.filter((s) => s.types.includes(type));
-  if (!able.length) return ALL.some((s) => s.types.includes(type)) ? 'Only Gnosis on your computer can look this up' : 'Recognized, but no source covers it yet';
+  if (!able.length) return ALL.some((s) => s.types.includes(type)) ? 'Needs the Gnosis script, see API keys' : 'Recognized, but no source covers it yet';
   if (able.some((s) => !s.key || s.optional || have.includes(s.key))) return '';
   const names = [...new Set(able.map((s) => KEYS[s.key!].name))];
   return `Add a key for ${names.length > 3 ? names.slice(0, 2).join(', ') + ' or another source' : names.length > 1 ? names.slice(0, -1).join(', ') + ' or ' + names.at(-1) : names[0]} to look this up`;

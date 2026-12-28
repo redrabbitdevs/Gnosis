@@ -58,7 +58,8 @@ function App() {
     const out = () => { setConfig(null); setSession((s) => s && { ...s, me: null }); };
     addEventListener('hashchange', moved);
     addEventListener('gnosis-out', out);
-    return () => { removeEventListener('hashchange', moved); removeEventListener('gnosis-out', out); };
+    addEventListener('gnosis-script', load);
+    return () => { removeEventListener('hashchange', moved); removeEventListener('gnosis-out', out); removeEventListener('gnosis-script', load); };
   }, []);
   const role = session?.on ? session.me?.role ?? 'Viewer' : 'Admin';
   const nav = NAV.filter(([p]) => (role !== 'Viewer' || ['saved', 'types'].includes(p)) && (p !== 'team' || role === 'Admin'));

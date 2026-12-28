@@ -3,7 +3,7 @@ import type { Config } from '../core/api.ts';
 import { ALIKE, parse, type Choices } from '../core/detect.ts';
 import { blocked } from '../core/sources/index.ts';
 import type { IocType } from '../core/types.ts';
-import { call, haveKeys, PAGES, unusable } from './data.ts';
+import { call, haveKeys, scripted, unusable } from './data.ts';
 import { Failed, plural, Shield } from './ui.tsx';
 
 // kept while moving between screens, and gone when the tab closes
@@ -61,7 +61,7 @@ export function LookUp({ config }: { config: Config }) {
             <p className="soft">Asks every source you have a key for. Nothing is submitted for scanning.</p>
             <a href="#/keys">{keys.length ? plural(keys.length, 'key') + ' added' : 'Add your first key'}</a>
           </div>
-          {PAGES && <p className="box small">This site cannot ask VirusTotal, abuse.ch, AbuseIPDB and some others{unused.length ? `, so ${plural(unused.length, 'key')} you added ${unused.length === 1 ? 'is' : 'are'} not used here` : ''}. <a href="#/keys">Run Gnosis on your computer</a> to ask them all.</p>}
+          {!scripted() && <p className="box small">VirusTotal, abuse.ch, AbuseIPDB and some others refuse websites{unused.length ? `, so ${plural(unused.length, 'key')} you added ${unused.length === 1 ? 'is' : 'are'} not used yet` : ''}. <a href="#/keys">Turn them on</a> with a small script in your browser.</p>}
         </section>
         <section className="panel stack" aria-label="Detected indicators" style={{ flex: '1.4 1 520px' }}>
           <div aria-live="polite" className="between">

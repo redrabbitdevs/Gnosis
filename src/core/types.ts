@@ -51,7 +51,7 @@ export interface Source {
   /** The pace without a key. */
   perMinute?: number;
   types: IocType[];
-  /** Lets a website ask it from the visitor's browser. The others only answer Gnosis on a computer. */
+  /** Lets a website ask it from the visitor's browser. The others need the Gnosis script or a server. */
   web?: boolean;
   /** Background sources describe an indicator and never judge it. */
   judges: boolean;

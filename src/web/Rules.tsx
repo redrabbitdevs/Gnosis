@@ -1,13 +1,13 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import type { Agreement, Preview, RulesView } from '../core/api.ts';
 import { STANDARD, TRUSTS, type Policy, type Trust } from '../core/policy.ts';
-import { SOURCES } from '../core/sources/index.ts';
+import { ALL } from '../core/sources/index.ts';
 import { call, date, dateTime } from './data.ts';
 import { sourceName } from './answers.tsx';
 import { useMe } from './me.ts';
 import { Drop, Failed, Pill, plural } from './ui.tsx';
 
-const JUDGES = SOURCES.filter((s) => s.judges);
+const JUDGES = ALL.filter((s) => s.judges);
 const share = (n: number, of: number) => `${n} of ${of}${of ? ` (${Math.round(100 * n / of)}%)` : ''}`;
 
 export function Rules() {
