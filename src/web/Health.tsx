@@ -35,7 +35,7 @@ export function Health() {
             <tr role="row" key={r.id}>
               <th role="rowheader" scope="row" style={{ fontWeight: 600 }}>{r.name}</th>
               <td role="cell" data-label="State"><span className={'state s-' + LOOK[r.state][0]}><Icon d={LOOK[r.state][1]} size={14} />{r.state}</span>{r.why && <span className="tiny mute" style={{ display: 'block' }}>{r.why}</span>}{r.lastOk && r.state !== 'Working' && <span className="tiny mute" style={{ display: 'block' }}>Last answer {ago(r.lastOk, now)}</span>}</td>
-              <td role="cell" data-label="Answered">{r.ok + r.failed ? <>{num(r.ok)} of {num(r.ok + r.failed)}</> : <span className="mute">None</span>}{r.limit > 0 && <span className="tiny mute" style={{ display: 'block' }}>{num(r.limit)} over the limit</span>}</td>
+              <td role="cell" data-label="Answered">{r.ok + r.failed ? <>{num(r.ok)} of {num(r.ok + r.failed)}</> : <span className="mute">None</span>}{r.limit > 0 && <span className="tiny mute" style={{ display: 'block' }}>{num(r.limit)} over the limit</span>}{r.refused > 0 && <span className="tiny mute" style={{ display: 'block' }}>{num(r.refused)} with a refused key</span>}</td>
               <td role="cell" data-label="Speed">{r.ok + r.failed ? time(r.average) : <span className="mute">None</span>}{r.slowest > 0 && <span className="tiny mute" style={{ display: 'block' }}>Slowest {time(r.slowest)}</span>}</td>
               <td role="cell" data-label="Reused">{num(r.reused)}</td>
               <td role="cell" data-label="Used today">{r.perDay ? <><span>{num(r.used!)} of {num(r.perDay)}</span><span className="use" aria-hidden="true"><i style={{ width: Math.min(100, 100 * r.used! / r.perDay) + '%' }} /></span></> : <span className="mute">No limit</span>}</td>
