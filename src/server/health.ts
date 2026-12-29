@@ -39,7 +39,7 @@ export class Health {
         : l?.kind === 'key' ? 'Key refused'
         : !l ? 'Not used yet'
         : (l.kind && l.kind !== 'limit') || (tried >= 5 && n.failed / tried > 0.2) ? 'Trouble' : l.kind === 'limit' ? 'Limit reached' : 'Working';
-      return { id: s.id, name: s.name, state, why: l?.why ?? '', ok: n.ok, failed: n.failed, limit: n.limit + n.key, reused: n.reused, average: tried ? Math.round(n.ms / tried) : 0, slowest: n.slowest, lastOk: l?.ok ?? null, used: slot ? slot.used : null, perDay: slot ? slot.perDay : null, old: old.get(s.id) ?? 0 };
+      return { id: s.id, name: s.name, state, why: l?.why ?? '', ok: n.ok, failed: n.failed, limit: n.limit, refused: n.key, reused: n.reused, average: tried ? Math.round(n.ms / tried) : 0, slowest: n.slowest, lastOk: l?.ok ?? null, used: slot ? slot.used : null, perDay: slot ? slot.perDay : null, old: old.get(s.id) ?? 0 };
     });
   }
 }
